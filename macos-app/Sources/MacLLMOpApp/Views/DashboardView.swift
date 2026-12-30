@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DashboardView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expandGettingStarted = false
 
     var body: some View {
@@ -216,6 +217,21 @@ struct DashboardView: View {
                         Text("Getting started")
                             .font(.headline)
                         Spacer()
+                        if doneCount >= 2 && nextStep != nil {
+                            Button {
+                                withAnimation(reduceMotion ? nil : HarnessMotion.settle) {
+                                    expandGettingStarted = false
+                                }
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                                    .frame(width: 20, height: 20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Collapse steps")
+                        }
                         Button("Dismiss") {
                             appState.dismissGettingStarted()
                         }
@@ -249,7 +265,7 @@ struct DashboardView: View {
             .accessibilityLabel("Getting started, \(doneCount) of \(steps.count) done. Next: \(next.name)")
 
             Button {
-                withAnimation(HarnessMotion.settle) {
+                withAnimation(reduceMotion ? nil : HarnessMotion.settle) {
                     expandGettingStarted = true
                 }
             } label: {
@@ -477,7 +493,6 @@ struct DashboardView: View {
                 Spacer()
             }
         }
-        .frame(maxWidth: 880, alignment: .leading)
     }
 
     /// Hero CTA: before an optimization is measured the filled action is "Run Optimization";
@@ -664,12 +679,11 @@ struct DashboardView: View {
                                             RoundedRectangle(cornerRadius: 3, style: .continuous)
                                                 .fill(pt.totalTokens > 0 ? HarnessPalette.accentBlue : HarnessPalette.surfaceSubtle)
                                                 .frame(height: pt.totalTokens > 0 ? max(5, 86 * ratio) : 2)
-                                            if visibleDays.count <= 14 || (visibleDays.count > 14 && (pt.date.hasSuffix("-01") || pt == visibleDays.last)) {
+                                            if visibleDays.count <= 14 {
                                                 Text(String(pt.date.suffix(5)))
                                                     .font(.caption2.monospacedDigit())
                                                     .foregroundStyle(HarnessPalette.inkSecondary)
                                                     .lineLimit(1)
-                                                    .fixedSize()
                                             }
                                         }
                                         .frame(maxWidth: .infinity)
@@ -678,7 +692,16 @@ struct DashboardView: View {
                                         .accessibilityLabel("\(pt.date): \(MetricFormatting.compactTokens(pt.totalTokens)) across \(pt.requests) requests")
                                     }
                                 }
-                                .frame(height: 126, alignment: .bottom)
+                                .frame(height: visibleDays.count > 14 ? 102 : 126, alignment: .bottom)
+                                if visibleDays.count > 14 {
+                                    HStack {
+                                        Text(String(visibleDays.first?.date.suffix(5) ?? ""))
+                                        Spacer()
+                                        Text(String(visibleDays.last?.date.suffix(5) ?? ""))
+                                    }
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                                }
                             }
                         }
                     }

@@ -76,7 +76,7 @@ enum HarnessPalette {
 
     static let statusDanger = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.937, green: 0.267, blue: 0.267, alpha: 1.0)
+            ? NSColor(srgbRed: 0.973, green: 0.443, blue: 0.443, alpha: 1.0) // #F87171 (AA ≥ 4.5:1 on dark pill tint)
             : NSColor(srgbRed: 0.706, green: 0.137, blue: 0.094, alpha: 1.0) // #B42318 (AA ≥ 4.5:1 on light pill tint)
     })
 }

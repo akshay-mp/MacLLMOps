@@ -175,7 +175,7 @@ struct OptimizeView: View {
                                                 .foregroundStyle(HarnessPalette.inkSecondary)
                                             Text("Expected benefit: \(tech.benefit)")
                                                 .font(.caption2.weight(.medium))
-                                                .foregroundStyle(HarnessPalette.accentBlue)
+                                                .foregroundStyle(HarnessPalette.accentText)
                                         }
                                         Spacer()
                                     }

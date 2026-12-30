@@ -115,7 +115,7 @@ struct ModelsView: View {
                 if let pct = job.progressPercent, job.status == "downloading" {
                     Text(String(format: "%.0f%%", pct))
                         .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(HarnessPalette.accentBlue)
+                        .foregroundStyle(HarnessPalette.accentText)
                 }
                 StatusPill.forStatus(job.status)
                 if job.status == "downloading" {
