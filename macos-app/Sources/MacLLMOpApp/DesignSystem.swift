@@ -46,22 +46,38 @@ enum HarnessPalette {
             : NSColor(srgbRed: 0.114, green: 0.306, blue: 0.847, alpha: 1.0) // #1D4ED8 (AA ≥ 4.5:1 on white)
     })
 
+    /// Accent used as a FILL under white text (primary buttons, selected chips).
+    /// Dark: #2563EB keeps ≥ 4.5:1 against white label text; light: same as accentBlue.
+    static let accentFill = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.145, green: 0.388, blue: 0.922, alpha: 1.0) // #2563EB (white text AA ≥ 4.5:1)
+            : NSColor(srgbRed: 0.114, green: 0.306, blue: 0.847, alpha: 1.0) // #1D4ED8 (white text AA ≥ 4.5:1)
+    })
+
+    /// Accent used for accent-colored TEXT / icons on dark or tinted surfaces.
+    /// Dark: #60A5FA reads ≥ 4.5:1 on canvas/surface; light: same as accentBlue.
+    static let accentText = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.376, green: 0.647, blue: 0.980, alpha: 1.0) // #60A5FA (AA ≥ 4.5:1 on dark surfaces)
+            : NSColor(srgbRed: 0.114, green: 0.306, blue: 0.847, alpha: 1.0) // #1D4ED8 (AA ≥ 4.5:1 on white)
+    })
+
     static let statusVerified = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0.196, green: 0.780, blue: 0.349, alpha: 1.0)
-            : NSColor(srgbRed: 0.082, green: 0.502, blue: 0.239, alpha: 1.0) // #15803D (AA ≥ 4.5:1)
+            : NSColor(srgbRed: 0.063, green: 0.392, blue: 0.204, alpha: 1.0) // #106434 (AA ≥ 4.5:1 on light pill tint)
     })
 
     static let statusWarning = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0.961, green: 0.620, blue: 0.043, alpha: 1.0)
-            : NSColor(srgbRed: 0.706, green: 0.325, blue: 0.035, alpha: 1.0) // #B45309 (AA ≥ 4.5:1)
+            : NSColor(srgbRed: 0.588, green: 0.271, blue: 0.039, alpha: 1.0) // #96450A (AA ≥ 4.5:1 on light pill tint)
     })
 
     static let statusDanger = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0.937, green: 0.267, blue: 0.267, alpha: 1.0)
-            : NSColor(srgbRed: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
+            : NSColor(srgbRed: 0.706, green: 0.137, blue: 0.094, alpha: 1.0) // #B42318 (AA ≥ 4.5:1 on light pill tint)
     })
 }
 
@@ -103,6 +119,7 @@ struct StatusPill: View {
     let tone: Tone
     var showDot: Bool = true
 
+    /// Tint colour; also drives the 11–12% capsule background.
     private var color: Color {
         switch tone {
         case .verified: HarnessPalette.statusVerified
@@ -110,6 +127,16 @@ struct StatusPill: View {
         case .danger: HarnessPalette.statusDanger
         case .accent: HarnessPalette.accentBlue
         case .neutral: HarnessPalette.inkSecondary
+        }
+    }
+
+    /// Ink for the label (and dot). Accent text uses the lighter/darker `accentText` token
+    /// so it passes contrast on its tinted background, while the tint itself stays `accentBlue`.
+    private var ink: Color {
+        switch tone {
+        case .accent: HarnessPalette.accentText
+        case .neutral: Self.neutralPillInk
+        default: color
         }
     }
 
@@ -131,12 +158,12 @@ struct StatusPill: View {
                     .foregroundStyle(color)
             } else if showDot {
                 Circle()
-                    .fill(color)
+                    .fill(ink)
                     .frame(width: 6, height: 6)
             }
             Text(label)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(tone == .neutral ? Self.neutralPillInk : color)
+                .foregroundStyle(ink)
                 .lineLimit(1)
         }
         .padding(.horizontal, 8)
@@ -263,7 +290,7 @@ struct PrimaryActionButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(
                         isEnabled
-                            ? HarnessPalette.accentBlue.opacity(configuration.isPressed ? 0.82 : 1.0)
+                            ? HarnessPalette.accentFill.opacity(configuration.isPressed ? 0.82 : 1.0)
                             : HarnessPalette.surfaceSubtle
                     )
             )
@@ -277,7 +304,7 @@ struct PrimaryActionButtonStyle: ButtonStyle {
             .overlay {
                 if isFocused && isEnabled {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(HarnessPalette.accentBlue, lineWidth: 2)
+                        .strokeBorder(HarnessPalette.accentText, lineWidth: 2)
                         .padding(-2)
                 }
             }
@@ -298,7 +325,7 @@ struct SelectionChipStyle: ButtonStyle {
                 Capsule(style: .continuous)
                     .fill(
                         selected
-                            ? HarnessPalette.accentBlue.opacity(configuration.isPressed ? 0.82 : 1.0)
+                            ? HarnessPalette.accentFill.opacity(configuration.isPressed ? 0.82 : 1.0)
                             : HarnessPalette.surfaceSubtle.opacity(configuration.isPressed ? 0.7 : 1.0)
                     )
             )

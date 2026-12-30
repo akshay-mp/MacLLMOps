@@ -209,7 +209,7 @@ struct MainShellView: View {
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(selected ? HarnessPalette.accentBlue.opacity(0.14) : Color.clear)
                             )
-                            .foregroundStyle(selected ? HarnessPalette.accentBlue : HarnessPalette.inkSecondary)
+                            .foregroundStyle(selected ? HarnessPalette.accentText : HarnessPalette.inkSecondary)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(section.rawValue)

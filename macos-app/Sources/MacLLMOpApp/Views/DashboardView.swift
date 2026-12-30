@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DashboardView: View {
     @Environment(AppState.self) private var appState
+    @State private var expandGettingStarted = false
 
     var body: some View {
         @Bindable var state = appState
@@ -16,7 +17,7 @@ struct DashboardView: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("MacLLMOp")
+                                Text("Dashboard")
                                     .font(.title2.weight(.semibold))
                                     .foregroundStyle(HarnessPalette.inkPrimary)
                                 Text(hardwareSubtitle)
@@ -38,7 +39,7 @@ struct DashboardView: View {
 
                         VStack(alignment: .leading, spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("MacLLMOp")
+                                Text("Dashboard")
                                     .font(.title2.weight(.semibold))
                                     .foregroundStyle(HarnessPalette.inkPrimary)
                                 Text(hardwareSubtitle)
@@ -58,7 +59,10 @@ struct DashboardView: View {
                     }
 
                     if shouldShowGettingStarted {
-                        gettingStartedCard(narrow: narrow)
+                        gettingStartedCard(
+                            narrow: narrow,
+                            wideGrid: geo.size.width - (narrow ? 24 : 44) >= Self.gettingStartedTwoColumnWidth
+                        )
                     }
 
                     if let dash = appState.dashboard {
@@ -160,61 +164,161 @@ struct DashboardView: View {
         return appState.localModels.isEmpty || !hasMeasuredOptimization || appState.connectedCount == 0
     }
 
-    private func gettingStartedCard(narrow: Bool) -> some View {
+    // MARK: - Getting started
+
+    /// Minimum available (post-padding) width at which the step grid uses two columns.
+    private static let gettingStartedTwoColumnWidth: CGFloat = 560
+
+    private struct GettingStartedStep {
+        let title: String
+        let tag: String
+        let done: Bool
+        let action: () -> Void
+
+        /// Title without its "N. " number prefix.
+        var name: String {
+            guard let dot = title.range(of: ". ") else { return title }
+            return String(title[dot.upperBound...])
+        }
+    }
+
+    private var gettingStartedSteps: [GettingStartedStep] {
         let step1Done = !appState.localModels.isEmpty && (appState.activeEndpoint?.serveState == "serving" || appState.localModels.contains(where: \.live))
         let step2Done = hasMeasuredOptimization
         let step3Done = appState.connectedCount > 0
         let step4Done = (appState.dashboard?.usage.totalRequests ?? 0) > 0
 
-        let steps: [(String, String, Bool, () -> Void)] = [
-            ("1. Select or download a model", "Models", step1Done, { appState.selectedSection = .models }),
-            ("2. Optimize & verify live", "Optimize", step2Done, { appState.selectedSection = .optimize }),
-            ("3. Wire a harness", "Harnesses", step3Done, { appState.selectedSection = .harnesses }),
-            ("4. Watch usage & savings", "Usage", step4Done, { appState.dashboardMode = .usage }),
+        return [
+            GettingStartedStep(title: "1. Select or download a model", tag: "Models", done: step1Done) { appState.selectedSection = .models },
+            GettingStartedStep(title: "2. Optimize & verify live", tag: "Optimize", done: step2Done) { appState.selectedSection = .optimize },
+            GettingStartedStep(title: "3. Wire a harness", tag: "Harnesses", done: step3Done) { appState.selectedSection = .harnesses },
+            GettingStartedStep(title: "4. Record real usage in OjasRun", tag: "Usage", done: step4Done) { appState.dashboardMode = .usage },
         ]
-        let cols = narrow
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    }
+
+    private func gettingStartedCard(narrow: Bool, wideGrid: Bool) -> some View {
+        let steps = gettingStartedSteps
+        let doneCount = steps.filter(\.done).count
+        let nextStep = steps.first { !$0.done }
+        let showSummaryRow = doneCount >= 2 && !expandGettingStarted && nextStep != nil
 
         return SurfacePanel(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Getting started")
-                        .font(.headline)
-                    Spacer()
-                    Button("Dismiss") {
-                        appState.dismissGettingStarted()
-                    }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                }
-                LazyVGrid(columns: cols, alignment: .leading, spacing: 8) {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                        Button(action: step.3) {
-                            HStack(spacing: 8) {
-                                Image(systemName: step.2 ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(step.2 ? HarnessPalette.statusVerified : HarnessPalette.accentBlue)
-                                Text(step.0)
-                                    .font(.caption.weight(step.2 ? .regular : .medium))
-                                    .foregroundStyle(step.2 ? HarnessPalette.inkSecondary : HarnessPalette.inkPrimary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .foregroundStyle(HarnessPalette.inkSecondary)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(HarnessPalette.surfaceSubtle)
-                            )
+            if showSummaryRow, let next = nextStep {
+                // Compact summary once the user is underway; chevron expands the full grid.
+                gettingStartedSummaryRow(
+                    steps: steps,
+                    doneCount: doneCount,
+                    next: next
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Getting started")
+                            .font(.headline)
+                        Spacer()
+                        Button("Dismiss") {
+                            appState.dismissGettingStarted()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.link)
+                        .font(.caption)
                     }
+                    gettingStartedStepGrid(steps: steps, wideGrid: wideGrid)
                 }
             }
         }
+    }
+
+    private func gettingStartedSummaryRow(
+        steps: [GettingStartedStep],
+        doneCount: Int,
+        next: GettingStartedStep
+    ) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                next.action()
+            } label: {
+                Text("Getting started · \(doneCount) of \(steps.count) done · Next: \(next.name)")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(HarnessPalette.inkPrimary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Getting started, \(doneCount) of \(steps.count) done. Next: \(next.name)")
+
+            Button {
+                withAnimation(HarnessMotion.settle) {
+                    expandGettingStarted = true
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(HarnessPalette.inkSecondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show all steps")
+
+            Button("Dismiss") {
+                appState.dismissGettingStarted()
+            }
+            .buttonStyle(.link)
+            .font(.caption)
+        }
+        .frame(minHeight: 44)
+    }
+
+    private func gettingStartedStepGrid(steps: [GettingStartedStep], wideGrid: Bool) -> some View {
+        let nextTitle = steps.first { !$0.done }?.title
+        let cols = wideGrid
+            ? [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+            : [GridItem(.flexible())]
+
+        return LazyVGrid(columns: cols, alignment: .leading, spacing: 8) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                gettingStartedStepRow(step: step, isNext: step.title == nextTitle)
+            }
+        }
+    }
+
+    private func gettingStartedStepRow(step: GettingStartedStep, isNext: Bool) -> some View {
+        Button(action: step.action) {
+            HStack(spacing: 8) {
+                Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(step.done ? HarnessPalette.statusVerified : HarnessPalette.accentText)
+                Text(step.title)
+                    .font(.caption.weight(step.done ? .regular : .medium))
+                    .foregroundStyle(step.done ? HarnessPalette.inkSecondary : HarnessPalette.inkPrimary)
+                    .lineLimit(1)
+                if isNext {
+                    StatusPill(label: "Next", tone: .accent, showDot: false)
+                }
+                Spacer(minLength: 0)
+                if !step.done {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .overlay(alignment: .leading) {
+                if !step.done {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(HarnessPalette.accentText)
+                        .frame(width: 3)
+                        .padding(.vertical, 7)
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(HarnessPalette.surfaceSubtle)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var hasMeasuredOptimization: Bool {
@@ -230,11 +334,10 @@ struct DashboardView: View {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
-                                Text(hasMeasuredOptimization ? "Optimization Results" : "Reference benchmark: what to expect")
+                                Text(hasMeasuredOptimization ? "Optimization Results" : "Reference benchmark")
                                     .font(.headline)
-                                StatusPill(label: "Before vs. After", tone: .accent)
                                 if ba.referenceMeasurement == true || !hasMeasuredOptimization {
-                                    StatusPill(label: "Reference", tone: .warning, showDot: false)
+                                    StatusPill(label: "Not measured on this Mac yet", tone: .neutral, showDot: false)
                                 }
                             }
                             Text(ba.provenance)
@@ -261,17 +364,11 @@ struct DashboardView: View {
                         }
                         Spacer()
                         if !narrow {
-                            Button(hasMeasuredOptimization ? "Continue to Usage Dashboard" : "View Usage Dashboard") {
-                                appState.markOnboardingCompleteAndShowUsage()
-                            }
-                            .buttonStyle(PrimaryActionButtonStyle())
+                            heroCTAButtons(compact: false)
                         }
                     }
                     if narrow {
-                        Button(hasMeasuredOptimization ? "Continue to Usage Dashboard" : "View Usage Dashboard") {
-                            appState.markOnboardingCompleteAndShowUsage()
-                        }
-                        .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                        heroCTAButtons(compact: true)
                     }
                 }
             }
@@ -291,12 +388,17 @@ struct DashboardView: View {
                                         .foregroundStyle(HarnessPalette.inkSecondary)
                                 }
                                 Spacer(minLength: 8)
-                                StatusPill(
-                                    label: row.gain,
-                                    tone: row.tone == "verified"
-                                        ? .verified
-                                        : (row.tone == "regressed" || row.tone == "danger" ? .danger : .accent)
-                                )
+                                if row.tone == "accent" {
+                                    // Config-derived estimate, not a measured gain: de-emphasise.
+                                    StatusPill(label: "\(row.gain) (config)", tone: .neutral, showDot: false)
+                                } else {
+                                    StatusPill(
+                                        label: row.gain,
+                                        tone: row.tone == "verified"
+                                            ? .verified
+                                            : (row.tone == "regressed" || row.tone == "danger" ? .danger : .accent)
+                                    )
+                                }
                             }
                             HStack(spacing: 10) {
                                 Text("Before: \(row.before)")
@@ -374,6 +476,29 @@ struct DashboardView: View {
 
                 Spacer()
             }
+        }
+        .frame(maxWidth: 880, alignment: .leading)
+    }
+
+    /// Hero CTA: before an optimization is measured the filled action is "Run Optimization";
+    /// afterwards it stays "Continue to Usage Dashboard".
+    @ViewBuilder
+    private func heroCTAButtons(compact: Bool) -> some View {
+        if hasMeasuredOptimization {
+            Button("Continue to Usage Dashboard") {
+                appState.markOnboardingCompleteAndShowUsage()
+            }
+            .buttonStyle(PrimaryActionButtonStyle(compact: compact))
+        } else {
+            Button("Run Optimization") {
+                appState.selectedSection = .optimize
+            }
+            .buttonStyle(PrimaryActionButtonStyle(compact: compact))
+            Button("View Usage Dashboard") {
+                appState.markOnboardingCompleteAndShowUsage()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(compact ? .small : .regular)
         }
     }
 
@@ -467,7 +592,7 @@ struct DashboardView: View {
                                 HStack(spacing: 8) {
                                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                         .font(.caption)
-                                        .foregroundStyle(selected ? HarnessPalette.accentBlue : HarnessPalette.inkSecondary)
+                                        .foregroundStyle(selected ? HarnessPalette.accentText : HarnessPalette.inkSecondary)
                                     Text(tier.name)
                                         .font(.callout.weight(selected ? .semibold : .regular))
                                         .foregroundStyle(HarnessPalette.inkPrimary)
@@ -477,7 +602,7 @@ struct DashboardView: View {
                                     Spacer()
                                     Text(MetricFormatting.usd(tier.equivalentUsd))
                                         .font(.callout.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(selected ? HarnessPalette.accentBlue : HarnessPalette.inkPrimary)
+                                        .foregroundStyle(selected ? HarnessPalette.accentText : HarnessPalette.inkPrimary)
                                 }
                                 .padding(.vertical, 3)
                                 .contentShape(Rectangle())
@@ -543,6 +668,8 @@ struct DashboardView: View {
                                                 Text(String(pt.date.suffix(5)))
                                                     .font(.caption2.monospacedDigit())
                                                     .foregroundStyle(HarnessPalette.inkSecondary)
+                                                    .lineLimit(1)
+                                                    .fixedSize()
                                             }
                                         }
                                         .frame(maxWidth: .infinity)

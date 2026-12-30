@@ -216,7 +216,7 @@ struct SecurityView: View {
             case .verified: HarnessPalette.statusVerified
             case .warning: HarnessPalette.statusWarning
             case .danger: HarnessPalette.statusDanger
-            case .accent: HarnessPalette.accentBlue
+            case .accent: HarnessPalette.accentText
             case .neutral: HarnessPalette.inkSecondary
             }
         }()
