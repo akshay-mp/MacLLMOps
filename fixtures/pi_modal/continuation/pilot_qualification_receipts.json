@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "task_id": "train-label-normalization-01",
+      "prompt_sha256": "e8d20b01526457c6c879ab4fada202c4ba9b050b9031de9a06091252604de4ad",
+      "difficulty": "bounded",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "f086500c1303336648fac709026f5f36132734dee525fdbda5fe1f75f4bf14da",
+      "reference_sha256": "0b24506f112e12a10eeb292800234dfe2a185300a988a89d5121099f10261c4d",
+      "negative_sha256": "b2ba8eed69a35d6e138089e309f529c16df270281c17694dad5b87b9e5d64524",
+      "verifier_sha256": "ea4b7b76ecc29d5e7cb83656ccefaffb0b04d08997283ef8bea94e17892803d8"
+    },
+    {
+      "task_id": "train-accounting-rollup-01",
+      "prompt_sha256": "264f2cd1f7570f4f2f4f826d492a96104bdb4a61157d46515ee97450041c7799",
+      "difficulty": "long",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "3a6da3d073d41fda1ab4d42b0b49a9dcfe6bfc1130eaa163c5d35b771fc40a56",
+      "reference_sha256": "095f6edb1471cdee728149bdaf5661d0b2e92d1443ab8424f322d3f974148fd7",
+      "negative_sha256": "e0d7915896f64be09c56fb7be5dc3ebe441cc672c146a36cbd46d3ab4ef285ff",
+      "verifier_sha256": "e95afa43e51200f3d23b04eae4b363bb735d3142759657daea81c38125e95b1a"
+    },
+    {
+      "task_id": "train-stock-reservation-01",
+      "prompt_sha256": "f42229ee56846399f110338c915678c81bbc01b27e3237cb3bc692f64510c3c6",
+      "difficulty": "bounded",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "f22bcee86dda201ff90ad7ca4f30d155e3798444c1e2914bb1336ad8c35e212b",
+      "reference_sha256": "90f8db4121ccbe79e052e8842fbe43ac39cdd435e3119a82a5492566aff7669f",
+      "negative_sha256": "c6d681f9a7e39908334efbe157f83457eab76cc6041b4b35890af365fb84814d",
+      "verifier_sha256": "b792638bf0964cd4ece89ea340a682a2ad90169d0917c8ba5eeb29056027301c"
+    },
+    {
+      "task_id": "train-interval-coalescing-01",
+      "prompt_sha256": "9861958347f712bd6e422d25af16cc25316bb9a68b4b4ff863a0fcc38688cdd8",
+      "difficulty": "long",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "aaea51ed96f6077f39d3c3610f9247a5815a9f40de70a9b5477ea1eeab93cae6",
+      "reference_sha256": "7eac538420f4eed081b16051902453d1e908b55f58ca7eb3b337a228e02d55ae",
+      "negative_sha256": "114682ff6aa655e8481ac3ccb7673e328cad34fd3597ea37c9c8509bf320fc35",
+      "verifier_sha256": "51cc7f2f269db078daea9989784a7302abf84fa9968bb0a8521239d810ff8b58"
+    },
+    {
+      "task_id": "train-page-merging-01",
+      "prompt_sha256": "a5f096044a9b43f7b2dac53788093c311c6f0dd033ae8a3e8f0efd53b2802976",
+      "difficulty": "bounded",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "2d841165b0df7cca5e0a0bdc6a636d0be5e68b827fae1a535e1800e5483813b1",
+      "reference_sha256": "1eab942a5506b2748c491c74fe7d6a356e400fdc081f403c558890d5d29a2837",
+      "negative_sha256": "5a3261bb1da737de9e0dfd26704fa2a9f1c08e44ce847ac300e085dc1e204492",
+      "verifier_sha256": "6438180639e9089922a6f35db3f46c6c583ae24255046254f2a7c710a4f3b16d"
+    },
+    {
+      "task_id": "train-retry-planning-01",
+      "prompt_sha256": "32e93ddcb7286b620774acd98817ce75e7d95381db77dc78f6f0c9ae9475e3b4",
+      "difficulty": "bounded",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "45dbe88acc4dc465173901a379ef23a3118e6c7643522928d67df201e24150a4",
+      "reference_sha256": "41b346a75369ae9872eca902d82dc7e8e66165557a823d288617e2ff0dfa6601",
+      "negative_sha256": "feafd3c4487af06178a59bfc32297112c377d9f51f9ff467845a38bf0bf4dec2",
+      "verifier_sha256": "04205cc787bf4bd2755e82036f52bd9cd9ff9ef6328466659fc977d8500b4062"
+    },
+    {
+      "task_id": "train-dependency-ordering-01",
+      "prompt_sha256": "7258613a3febe5eddce8dcf638353586d317dbc822194bdd292c8b8d3df9ca9c",
+      "difficulty": "long",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "6361ada3c180e06e9d7052f888397d3d3ba47839d15056f43737766924c08a20",
+      "reference_sha256": "26d8c2ad28aa2a26333b818d3fed62d107f1fb3685f250b7c80b893f62ed83a9",
+      "negative_sha256": "ec50552742356a816d4e2714e03c9cbd0254fab17f862d5b277ca2956452dcce",
+      "verifier_sha256": "0e93ad2e740ff9cbe9a57b3036017e24b28ecfc7b859749f3da0e31f2073581c"
+    },
+    {
+      "task_id": "train-settings-precedence-01",
+      "prompt_sha256": "21798811fc316eca84168b489c3bde754013a14247581a3e84ff370bb1ed24a5",
+      "difficulty": "long",
+      "split": "train",
+      "qualified": true,
+      "phases": {
+        "starter_public_passed": false,
+        "starter_private_passed": false,
+        "reference_public_passed": true,
+        "reference_private_passed": true,
+        "negative_public_passed": true,
+        "negative_private_passed": false,
+        "reference_replay_passes": true,
+        "reference_replay_deterministic": true,
+        "negative_hidden_adversarial_rejected": true
+      },
+      "starter_sha256": "8251b8953417208a8fb66b939a4dd1a263c6562375b2903d82e18e0033e4df62",
+      "reference_sha256": "a8a2d86d62ab7b744c030826b0f87b251167375609b15665eca0d61e8deb4c93",
+      "negative_sha256": "d0cb7f9b91eb423cb320ce12247671b3bdb48f32f715c4481ca74fe64035ed8d",
+      "verifier_sha256": "4df25bebcaafd0b8b3627ec39f588463ff81a16ca05bca5d70629d96bfb574ae"
+    }
+  ]
+}

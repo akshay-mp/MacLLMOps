@@ -1,0 +1,25 @@
+# Local runtimes, large model labs, and private state
+lab/
+runs/
+.state/
+dist/
+macos-app/.build/
+.swiftpm/
+.agents/
+MOVE-VERIFICATION.json
+fixtures/pi_modal/round3/private/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Python / linter / OS caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+**/.ruff_cache/
+*.egg-info/
+.venv/
+.DS_Store

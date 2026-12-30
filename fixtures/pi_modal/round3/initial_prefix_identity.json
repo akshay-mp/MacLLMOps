@@ -1,0 +1,102 @@
+{
+  "count": 16,
+  "tasks": [
+    {
+      "snapshot_sha256": "e985d9846db5a5158847b117763030189b18acce3101da5eb0e9fa58e324a8d8",
+      "task_id": "r3-train-single-page-command",
+      "task_row_sha256": "dc99ee5973b7ff31202fa1121718acd6325f53027d8178607c3215b664430aa3",
+      "verifier_sha256": "f633bf7b349f0323390e4d0b455dc5bc025719b5225f1077f9d8de3d6c4edffa"
+    },
+    {
+      "snapshot_sha256": "093a086bbe623bfe4699dff4c6e26ad71e95a7460bd3d8d6fdd61c653aef66a6",
+      "task_id": "r3-train-physical-page-index",
+      "task_row_sha256": "1693bffd4c39e7ef103b0457d54b4c3fa99d4021bc3beed6b19a2fe43b81d8fd",
+      "verifier_sha256": "24be7924319ca463b39841952f51f16cf3c7e8cfdc834024a459ffa5a7401115"
+    },
+    {
+      "snapshot_sha256": "3d531ee08c5aaca7243bddc359a5d9c8e5e977ad9f0280825d2fce68bf319da2",
+      "task_id": "r3-train-unwrapped-minutes",
+      "task_row_sha256": "24e016c9babc51a5f7efac02157dde7faff4194ccd8ae712377bf803b81243a5",
+      "verifier_sha256": "307460543cf1ee11d3a99f9e9584beac533497b374e5e6925e4192b5fb1db6c0"
+    },
+    {
+      "snapshot_sha256": "7c919c7d92cce3ecb6981789d3651ad86370f645135690f49cf74d05f7cc7a5e",
+      "task_id": "r3-train-clock-parser",
+      "task_row_sha256": "518d75c3c8e1c9951129454ae83e3d78fd8b38c76d1a2b1a842b0bdaa003d676",
+      "verifier_sha256": "752747907230f18e625dadc1d85b4ea7b2407aae5295e3fc25a54eeb6f986198"
+    },
+    {
+      "snapshot_sha256": "1c00ee6ce7aa331ab428e7081b23902c1766c8b48601ac777bb097d7c681f987",
+      "task_id": "r3-train-accepted-check-gate",
+      "task_row_sha256": "e9853f27d3c860767598edf334470770ac01bcfdd782c0b967191586166e6a3a",
+      "verifier_sha256": "3b809b8f16d01ccdefbeb2b3deb437bd00d89a5f40eb644568d9a55830064f9f"
+    },
+    {
+      "snapshot_sha256": "dd616dc185a00ed8968fa606cf6352fdfd3f345c0391912e459662aaae91441d",
+      "task_id": "r3-train-regression-list",
+      "task_row_sha256": "a09f5c56c222457c0d5e9a29cf9f52b537fdae51c2e0263793ebc3b5f9abe4c8",
+      "verifier_sha256": "85bff70d70bd839f7af54e93718739e10c93fa3f21654a439360fc078d266821"
+    },
+    {
+      "snapshot_sha256": "aaff39bbe5d043eb3233bcaebd1c958c78e3a65606e16a2b08496af894d6defa",
+      "task_id": "r3-train-current-invocation-counts",
+      "task_row_sha256": "387ff291ef3590afb67c067eae29c47595a048f167c5d0a33140b88bcfac1c08",
+      "verifier_sha256": "ca2bf5a9b09bd6dc479efaf0e0d5595369656d460006f0d673c6865c24316e10"
+    },
+    {
+      "snapshot_sha256": "adf913697cbbc8abdd562136d85f038b2ef6990143899c45012ffc90e52f8f22",
+      "task_id": "r3-train-tool-evidence-separation",
+      "task_row_sha256": "913655d8c05186498aaa100c80a134436028c031b4c7a6cd6942d60d8f331113",
+      "verifier_sha256": "f1405b34600fa647cfd0c8365fd1277ce750583e11e61b7434f1f00b434722f3"
+    },
+    {
+      "snapshot_sha256": "e99dd0355a596b52f81043189c18197fb4c354b226031c79bfcf91cf99b7f93b",
+      "task_id": "r3-train-context-anchor-validation",
+      "task_row_sha256": "412cb43f3bb068a75225128885fb5dd1b40946d9808ae8e7367912903354c8e7",
+      "verifier_sha256": "4c41664bc760be2210fed84ff0d2228b018fb4d9fb39c0f99b75ab52157bf15f"
+    },
+    {
+      "snapshot_sha256": "1ff9111e31ba8e5dad4a574bee8df21b23db1ac63194fb03c416731092a42407",
+      "task_id": "r3-train-tool-fragment-assembly",
+      "task_row_sha256": "fe8f71f37731eb6d69fb65789b5a6d4ab03a240ab1ffdd529719f51e4ae980c9",
+      "verifier_sha256": "8a582619b3408b0dd11cb82c2f36fe6f1d2cf71672a6059bd90e894491d356c9"
+    },
+    {
+      "snapshot_sha256": "ea68fef52534307becf1cf1754f3446ec135186993b0843ae0a5031ec5b7f4e7",
+      "task_id": "r3-train-smallest-qualified-width",
+      "task_row_sha256": "9b75b5c0b2f583c739191290512cce64d586631e2642e180fed092321c0ad16e",
+      "verifier_sha256": "da3137d318a849d234865ff0ceafb035529e1cb730c27f6c67ad5b74ec0e08ee"
+    },
+    {
+      "snapshot_sha256": "c0eeda82582bfc7b045c8e40edd4b77db50fed65fadfd7e89f86054b85ba6756",
+      "task_id": "r3-train-full-width-overlap",
+      "task_row_sha256": "0f4fe2df7b56cb59d4f8093e3b756c160882c70b7ad100b16f133340a1d1b308",
+      "verifier_sha256": "b3e5f64cd1ec36300570f6f05303856595993a5f3573d9835c22b51fc2784c10"
+    },
+    {
+      "snapshot_sha256": "542cfb9a83b0aa21975cf9eef8641067b65525c3dae9f57c4210d07cf24ed810",
+      "task_id": "r3-train-resume-worker-state",
+      "task_row_sha256": "12a9092eb1730c2ab2c411ab4a4ff27447d8c859e7282481ac36d5d7cf414c8c",
+      "verifier_sha256": "e2c4e22e699b4694444ab52bb807acfbd1b1afe3c05621b9fc0a75555364d6ce"
+    },
+    {
+      "snapshot_sha256": "7869d8ca6750951b77f99a80d32d1804971fa9fc29319e9887428c0dc3571dab",
+      "task_id": "r3-train-retry-base-selection",
+      "task_row_sha256": "3bf656790bb8de366fa8f97664ba89378eecccbd5b9a379783bc962a5ad7a6bc",
+      "verifier_sha256": "07e0d8ddaf79c68034b819b2165eaaf4eff2688b1f810932d9fb0b4870f3e7f4"
+    },
+    {
+      "snapshot_sha256": "d0b43347bc6a92a2d28d9210dd35423a60dd18315b491faeaea2d997db4ff5f2",
+      "task_id": "r3-train-verified-rollback-target",
+      "task_row_sha256": "63e4a702be133a9b0dbc886a71fc48fc0d99f361d266a7cd8e7a15bff6044ded",
+      "verifier_sha256": "43aeaf84fd5f652990a53d5a9c8542eccb232d85ae22f680503e5bcd015d3491"
+    },
+    {
+      "snapshot_sha256": "a7ab44fe0b8e31e863ea42444b1063e6855ffc0fc5d975bb1c93483164ec085b",
+      "task_id": "r3-train-replay-promotion-contract",
+      "task_row_sha256": "4620ddd582cf475aec44ecb392040dc0a4c11873326ed465e61a1a69ad4213eb",
+      "verifier_sha256": "1b03d5d6d6d67f3eb31bae7ad8bcd46b7c182b95810a9ee704183225083df3f0"
+    }
+  ],
+  "version": 1
+}

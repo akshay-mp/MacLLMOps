@@ -1,0 +1,43 @@
+{
+  "authorized_changes": [
+    "Tag returned values and raised exceptions independently in public and private graders.",
+    "Add forged-error-return negative controls.",
+    "Clarify accepted-check-gate rejects empty targets.",
+    "Trusted graders run immutable public anchor plus independent private cases.",
+    "Add private recovery-key and historical-invocation filtering cases, plus prior-hidden-only regression control.",
+    "Add replay-matrix stable/unstable interaction and two-gain cases.",
+    "Clarify replay-promotion-contract requires nonempty string parent_version."
+  ],
+  "inference_observed": false,
+  "original_prefix_identity_role": "Historical prelaunch draft identity evidence; grader and clarified prompt hashes are intentionally revised before inference.",
+  "prior_manifest_archive": "private/prelaunch_draft_v1/train_manifest.json",
+  "prior_manifest_sha256": "6898672cba7b122574378643e8edd010cf631e3b4a2d699cce6b5c4a39c98294",
+  "revision": "preinference-audit-v2",
+  "task_order": [
+    "r3-train-single-page-command",
+    "r3-train-physical-page-index",
+    "r3-train-unwrapped-minutes",
+    "r3-train-clock-parser",
+    "r3-train-accepted-check-gate",
+    "r3-train-regression-list",
+    "r3-train-current-invocation-counts",
+    "r3-train-tool-evidence-separation",
+    "r3-train-context-anchor-validation",
+    "r3-train-tool-fragment-assembly",
+    "r3-train-smallest-qualified-width",
+    "r3-train-full-width-overlap",
+    "r3-train-resume-worker-state",
+    "r3-train-retry-base-selection",
+    "r3-train-verified-rollback-target",
+    "r3-train-replay-promotion-contract",
+    "r3-train-batch-render-plan",
+    "r3-train-duration-batch-summary",
+    "r3-train-candidate-integration-transaction",
+    "r3-train-warm-cold-metric-ledger",
+    "r3-train-fragmented-tool-probe",
+    "r3-train-repeated-capacity-receipts",
+    "r3-train-interrupted-peer-recovery",
+    "r3-train-replay-matrix-gain"
+  ],
+  "version": 1
+}

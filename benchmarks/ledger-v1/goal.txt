@@ -1,0 +1,11 @@
+Build `reconcile.py`, a dependency-free JSONL CLI. Read one JSON request per line and print one JSON response per line; malformed requests must not stop later lines.
+
+Each request has `op: "reconcile"`, `invoices`, and `payments`. Rows use unique `invoice_id` / `payment_id`, a string `reference`, positive integer `amount_cents`, and ISO `date` (`YYYY-MM-DD`). Amounts are integer cents. Invalid fields, duplicate IDs within a collection, booleans as amounts, and invalid dates make that request invalid.
+
+Reconcile one-to-one. A unique shared reference with equal amount matches regardless of date. Shared references with duplicate rows or different amounts are ambiguous and excluded from fallback. Remaining rows may match when amounts are equal and dates are at most seven days apart, inclusive. Resolve only unambiguous one-to-one fallback matches; report competing possibilities as ambiguous, never choose greedily.
+
+For valid input, return exactly these fields: `ok: true`, `matches`, `unmatched_payments`, `unpaid_invoices`, and `ambiguous`. Match objects have exactly `payment_id`, `invoice_id`, and `method` (`reference` or `amount_date`). The unmatched and unpaid arrays contain IDs. Preserve payment input order in `matches`, `unmatched_payments`, and `ambiguous`; preserve invoice input order in `unpaid_invoices` and every `candidate_invoice_ids` list.
+
+Each ambiguity object has `payment_id`, `reason` (`duplicate_reference`, `reference_amount_mismatch`, `multiple_candidates`, or `competing_payments`), and `candidate_invoice_ids`. A duplicate-reference ambiguity lists all same-reference invoices; a reference-amount mismatch lists the shared-reference invoice; multiple candidates lists all fallback candidates. A competing-payments ambiguity lists its single candidate invoice and `competing_payment_ids`, containing every fallback payment targeting that invoice in payment input order, including the ambiguous payment itself. Ambiguities are listed once per affected payment in payment input order. Invalid requests return exactly `{"ok":false,"error":"invalid_request"}`.
+
+Ambiguous payments remain in `unmatched_payments`, and every invoice involved in an ambiguity remains in `unpaid_invoices` unless that invoice is matched.

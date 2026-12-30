@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "source_policy": "original synthetic; no third-party source code or private repositories",
+  "train_count": 8,
+  "train_difficulty": {
+    "bounded": 4,
+    "long": 4
+  },
+  "final_count": 40,
+  "train_family_count": 8,
+  "final_family_count": 8,
+  "train_final_repository_overlap": [],
+  "train_final_family_overlap": [],
+  "dataset_revision": "a57ad2151fb8edaef53c7f6b163408bfcba1061d56abe58c0493ab50d9e85eec",
+  "train_manifest_sha256": "63601c8354b2fa0ba492c98c9ee3f74343e2f2ecf2cbb2933a5bd590a4b8e46c",
+  "qualification_receipts_sha256": "3eeafe98e9cc2ac0d6cd76bcb317cf151f5fd86c856928401c3bea24b772922c",
+  "all_qualified": true,
+  "task_contract": "standalone Pi workspace coding tasks; not Harbor task bundles",
+  "final_difficulty": {
+    "bounded": 32,
+    "long": 8
+  },
+  "final_dataset_revision": "2a3bcfdc8660455c268b69d8691d3fe4b337096b3e4458190c7cddb83693d66c",
+  "final_manifest_sha256": "e4ef634a2796b806a8dc0d5604d3290460715f274d49069b9c119c74f250d7c3",
+  "final_execution_manifest_sha256": "bd2b557f5af3ee450ea5180f5fdc0a50a4e51e738b71c61694f8b842e9cca21e",
+  "final_qualification_receipts_sha256": "91375dbe0b8a462418d8f09995a38084296f56fad0e94dc2d0b4d89c462ad7f5",
+  "final_family_counts": {
+    "arithmetic-expression": 5,
+    "csv-row-selection": 5,
+    "grid-word-search": 5,
+    "markdown-todos": 5,
+    "rolling-statistics": 5,
+    "roman-numerals": 5,
+    "sequence-diff": 5,
+    "text-wrap": 5
+  },
+  "all_final_qualified": true,
+  "train_manifest_unchanged_during_final_build": true,
+  "final_hidden_case_count": 136,
+  "final_hidden_case_rejections": 121,
+  "minimum_hidden_rejections_per_task": 1
+}

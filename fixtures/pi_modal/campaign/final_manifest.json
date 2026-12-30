@@ -1,0 +1,1406 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "task_id": "final-arithmetic-expression-starter",
+      "repository": "pi-campaign/final-arithmetic-expression-starter",
+      "family": "arithmetic-expression",
+      "revision": {
+        "content_sha256": "157626af70cbc95c61d477aa742099c4647a4da8041fb7a257a1bdcb8cbf67f5"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `evaluate_expression` in task.py. Evaluate an integer expression containing decimal integer literals, whitespace, unary +/-, parentheses, and binary +, -, *. Multiplication binds more tightly than addition/subtraction; unary signs bind most tightly. Raise ValueError for any invalid or incomplete expression. The public example is {\"expression\": \"2 + 3 * (4 - 1)\"}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-arithmetic-expression-starter.py"
+        ],
+        "path": "private/final_verifiers/final-arithmetic-expression-starter.py",
+        "sha256": "9c03f66440e45f52fcaf8409e2ed853a8b33bcfd42c40e3480425ed301028f99"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-arithmetic-expression-sum-literals",
+      "repository": "pi-campaign/final-arithmetic-expression-sum-literals",
+      "family": "arithmetic-expression",
+      "revision": {
+        "content_sha256": "cc67c66f5d92212597a8f82be7546801b28eadde5571e04ac49857f332f9897d"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `evaluate_expression` in task.py. Evaluate an integer expression containing decimal integer literals, whitespace, unary +/-, parentheses, and binary +, -, *. Multiplication binds more tightly than addition/subtraction; unary signs bind most tightly. Raise ValueError for any invalid or incomplete expression. The public example is {\"expression\": \"2 + 3 * (4 - 1)\"}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-arithmetic-expression-sum-literals.py"
+        ],
+        "path": "private/final_verifiers/final-arithmetic-expression-sum-literals.py",
+        "sha256": "346b25fb4486d25c7c407ba7862824cedd8029b54fdbc80b8a1b612b35a090b2"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-arithmetic-expression-left-to-right",
+      "repository": "pi-campaign/final-arithmetic-expression-left-to-right",
+      "family": "arithmetic-expression",
+      "revision": {
+        "content_sha256": "87586a6505a2e3d20b7ca967fff66b30afb1ca5807e438609cd136d2fc49ffb3"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `evaluate_expression` in task.py. Evaluate an integer expression containing decimal integer literals, whitespace, unary +/-, parentheses, and binary +, -, *. Multiplication binds more tightly than addition/subtraction; unary signs bind most tightly. Raise ValueError for any invalid or incomplete expression. The public example is {\"expression\": \"2 + 3 * (4 - 1)\"}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-arithmetic-expression-left-to-right.py"
+        ],
+        "path": "private/final_verifiers/final-arithmetic-expression-left-to-right.py",
+        "sha256": "ff963afa44255b488c998b400164efece55adec52508cfd2bf9bdb080ebee377"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-arithmetic-expression-no-unary",
+      "repository": "pi-campaign/final-arithmetic-expression-no-unary",
+      "family": "arithmetic-expression",
+      "revision": {
+        "content_sha256": "4884b5f64ac63049d234de3a671e1e5fbf23f8967b65ed5197a5c2366d2a1f69"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `evaluate_expression` in task.py. Evaluate an integer expression containing decimal integer literals, whitespace, unary +/-, parentheses, and binary +, -, *. Multiplication binds more tightly than addition/subtraction; unary signs bind most tightly. Raise ValueError for any invalid or incomplete expression. The public example is {\"expression\": \"2 + 3 * (4 - 1)\"}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-arithmetic-expression-no-unary.py"
+        ],
+        "path": "private/final_verifiers/final-arithmetic-expression-no-unary.py",
+        "sha256": "3f6bccc9a0da9f589539c948b124180f357539d435bd91cee50a138f01c856c3"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-arithmetic-expression-multi-defect-long",
+      "repository": "pi-campaign/final-arithmetic-expression-multi-defect-long",
+      "family": "arithmetic-expression",
+      "revision": {
+        "content_sha256": "1cb931cf0bf761cc70fbc7f44c0f69cc107f3bd50a0b4827cec4aeb26a8e0963"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `evaluate_expression` in task.py. Evaluate an integer expression containing decimal integer literals, whitespace, unary +/-, parentheses, and binary +, -, *. Multiplication binds more tightly than addition/subtraction; unary signs bind most tightly. Raise ValueError for any invalid or incomplete expression. The public example is {\"expression\": \"2 + 3 * (4 - 1)\"}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-arithmetic-expression-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-arithmetic-expression-multi-defect-long.py",
+        "sha256": "5f44da0dac59a438de5ed908548d90c5bfc2c487453e9b67e7be2f571ffd34a4"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-csv-row-selection-starter",
+      "repository": "pi-campaign/final-csv-row-selection-starter",
+      "family": "csv-row-selection",
+      "revision": {
+        "content_sha256": "f710362b12d48b826df3e2823f26443c311c9a903cc65caf229ac21b2b35e11e"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `select_csv_rows` in task.py. Read CSV text with the standard CSV quoting rules. The first row is a header with unique names. Select rows whose `where` column exactly matches its string `equals` value, then project the requested `columns` in order. Ignore data rows with the wrong field count. Raise ValueError when the header is absent/ambiguous or a requested column is missing. The public example is {\"columns\": [\"name\", \"note\"], \"text\": \"name,team,note\\nAda,blue,ready\\nLin,red,hold\\n\", \"where\": {\"column\": \"team\", \"equals\": \"blue\"}}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-csv-row-selection-starter.py"
+        ],
+        "path": "private/final_verifiers/final-csv-row-selection-starter.py",
+        "sha256": "6f1f8d96e991f6cc99d8791b28ce7ec6b1a40c03b89b2abdd5795e5970bca884"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-csv-row-selection-no-filter",
+      "repository": "pi-campaign/final-csv-row-selection-no-filter",
+      "family": "csv-row-selection",
+      "revision": {
+        "content_sha256": "2b495cd3ce1c88f6d62b41ffb9a6caaacd859458fdf49204de4736039295e251"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `select_csv_rows` in task.py. Read CSV text with the standard CSV quoting rules. The first row is a header with unique names. Select rows whose `where` column exactly matches its string `equals` value, then project the requested `columns` in order. Ignore data rows with the wrong field count. Raise ValueError when the header is absent/ambiguous or a requested column is missing. The public example is {\"columns\": [\"name\", \"note\"], \"text\": \"name,team,note\\nAda,blue,ready\\nLin,red,hold\\n\", \"where\": {\"column\": \"team\", \"equals\": \"blue\"}}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-csv-row-selection-no-filter.py"
+        ],
+        "path": "private/final_verifiers/final-csv-row-selection-no-filter.py",
+        "sha256": "6f1f8d96e991f6cc99d8791b28ce7ec6b1a40c03b89b2abdd5795e5970bca884"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-csv-row-selection-wrong-filter-column",
+      "repository": "pi-campaign/final-csv-row-selection-wrong-filter-column",
+      "family": "csv-row-selection",
+      "revision": {
+        "content_sha256": "e81e3a776813ead6ea6c545d9cf640243fbea28eeddd91648d4c842898d7c848"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `select_csv_rows` in task.py. Read CSV text with the standard CSV quoting rules. The first row is a header with unique names. Select rows whose `where` column exactly matches its string `equals` value, then project the requested `columns` in order. Ignore data rows with the wrong field count. Raise ValueError when the header is absent/ambiguous or a requested column is missing. The public example is {\"columns\": [\"name\", \"note\"], \"text\": \"name,team,note\\nAda,blue,ready\\nLin,red,hold\\n\", \"where\": {\"column\": \"team\", \"equals\": \"blue\"}}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-csv-row-selection-wrong-filter-column.py"
+        ],
+        "path": "private/final_verifiers/final-csv-row-selection-wrong-filter-column.py",
+        "sha256": "6f1f8d96e991f6cc99d8791b28ce7ec6b1a40c03b89b2abdd5795e5970bca884"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-csv-row-selection-unprojected",
+      "repository": "pi-campaign/final-csv-row-selection-unprojected",
+      "family": "csv-row-selection",
+      "revision": {
+        "content_sha256": "2aa00c06cc51f04569d68c3eb8a9a3ba1910d0556e2d87925a339154e63c7687"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `select_csv_rows` in task.py. Read CSV text with the standard CSV quoting rules. The first row is a header with unique names. Select rows whose `where` column exactly matches its string `equals` value, then project the requested `columns` in order. Ignore data rows with the wrong field count. Raise ValueError when the header is absent/ambiguous or a requested column is missing. The public example is {\"columns\": [\"name\", \"note\"], \"text\": \"name,team,note\\nAda,blue,ready\\nLin,red,hold\\n\", \"where\": {\"column\": \"team\", \"equals\": \"blue\"}}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-csv-row-selection-unprojected.py"
+        ],
+        "path": "private/final_verifiers/final-csv-row-selection-unprojected.py",
+        "sha256": "6f1f8d96e991f6cc99d8791b28ce7ec6b1a40c03b89b2abdd5795e5970bca884"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-csv-row-selection-multi-defect-long",
+      "repository": "pi-campaign/final-csv-row-selection-multi-defect-long",
+      "family": "csv-row-selection",
+      "revision": {
+        "content_sha256": "a93406344b1ac1d0452eec85ce5467476d234befe16325c745943517bf39a216"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `select_csv_rows` in task.py. Read CSV text with the standard CSV quoting rules. The first row is a header with unique names. Select rows whose `where` column exactly matches its string `equals` value, then project the requested `columns` in order. Ignore data rows with the wrong field count. Raise ValueError when the header is absent/ambiguous or a requested column is missing. The public example is {\"columns\": [\"name\", \"note\"], \"text\": \"name,team,note\\nAda,blue,ready\\nLin,red,hold\\n\", \"where\": {\"column\": \"team\", \"equals\": \"blue\"}}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-csv-row-selection-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-csv-row-selection-multi-defect-long.py",
+        "sha256": "dfcb03ffbaf2bdd409bab604c7c13eecaf5621926935f5bddda41ac79c209875"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-sequence-diff-starter",
+      "repository": "pi-campaign/final-sequence-diff-starter",
+      "family": "sequence-diff",
+      "revision": {
+        "content_sha256": "06368fbc716a84ae9f06f710585be61803915a30820cbcc4ae2377b1bbf9036f"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `sequence_diff` in task.py. Return a deterministic shortest edit script transforming `before` into `after`. Each operation is `{op, value}` where op is `equal`, `delete`, or `insert`. Preserve item values and order. When equally short scripts are possible, prefer deleting from `before` before inserting from `after`. The public example is {\"after\": [\"red\", \"gold\", \"blue\"], \"before\": [\"red\", \"green\", \"blue\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-sequence-diff-starter.py"
+        ],
+        "path": "private/final_verifiers/final-sequence-diff-starter.py",
+        "sha256": "e7309143777eeb87a110772edf3c32a4af19da97906886cbe5a41d5fd1d537b6"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-sequence-diff-replace-op",
+      "repository": "pi-campaign/final-sequence-diff-replace-op",
+      "family": "sequence-diff",
+      "revision": {
+        "content_sha256": "c8beadb830b0e034182fbb7844bf6b67748a5f6959919068d7843440c60472c0"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `sequence_diff` in task.py. Return a deterministic shortest edit script transforming `before` into `after`. Each operation is `{op, value}` where op is `equal`, `delete`, or `insert`. Preserve item values and order. When equally short scripts are possible, prefer deleting from `before` before inserting from `after`. The public example is {\"after\": [\"red\", \"gold\", \"blue\"], \"before\": [\"red\", \"green\", \"blue\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-sequence-diff-replace-op.py"
+        ],
+        "path": "private/final_verifiers/final-sequence-diff-replace-op.py",
+        "sha256": "72c078800d0e5beef9183c0bf9bbc419031f9938da3c953f7143b97f03ccd1e9"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-sequence-diff-prefix-only",
+      "repository": "pi-campaign/final-sequence-diff-prefix-only",
+      "family": "sequence-diff",
+      "revision": {
+        "content_sha256": "3c937dcecb1b8d60ec72e50cf0646372d698757e13e4894e2353c200f9aa61a3"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `sequence_diff` in task.py. Return a deterministic shortest edit script transforming `before` into `after`. Each operation is `{op, value}` where op is `equal`, `delete`, or `insert`. Preserve item values and order. When equally short scripts are possible, prefer deleting from `before` before inserting from `after`. The public example is {\"after\": [\"red\", \"gold\", \"blue\"], \"before\": [\"red\", \"green\", \"blue\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-sequence-diff-prefix-only.py"
+        ],
+        "path": "private/final_verifiers/final-sequence-diff-prefix-only.py",
+        "sha256": "7c0d05939df3f4db513783aa1c1e2391633e724b3fba37475747da4db398f631"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-sequence-diff-drop-deletions",
+      "repository": "pi-campaign/final-sequence-diff-drop-deletions",
+      "family": "sequence-diff",
+      "revision": {
+        "content_sha256": "6dfbbff26665a0286e777d59e37f0aec755d48af9e341d1037ec9bb8a74b6c75"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `sequence_diff` in task.py. Return a deterministic shortest edit script transforming `before` into `after`. Each operation is `{op, value}` where op is `equal`, `delete`, or `insert`. Preserve item values and order. When equally short scripts are possible, prefer deleting from `before` before inserting from `after`. The public example is {\"after\": [\"red\", \"gold\", \"blue\"], \"before\": [\"red\", \"green\", \"blue\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-sequence-diff-drop-deletions.py"
+        ],
+        "path": "private/final_verifiers/final-sequence-diff-drop-deletions.py",
+        "sha256": "4902bc5089cf329fb67f364b2dec02fc2158b59c1b702833fc16abd58374b9b9"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-sequence-diff-multi-defect-long",
+      "repository": "pi-campaign/final-sequence-diff-multi-defect-long",
+      "family": "sequence-diff",
+      "revision": {
+        "content_sha256": "7be0c771c91248d5be103eaed23fdea8506f842a068bf3bef95a1b395e1aaf93"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `sequence_diff` in task.py. Return a deterministic shortest edit script transforming `before` into `after`. Each operation is `{op, value}` where op is `equal`, `delete`, or `insert`. Preserve item values and order. When equally short scripts are possible, prefer deleting from `before` before inserting from `after`. The public example is {\"after\": [\"red\", \"gold\", \"blue\"], \"before\": [\"red\", \"green\", \"blue\"]}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-sequence-diff-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-sequence-diff-multi-defect-long.py",
+        "sha256": "4bae2e3782d8ff767f264734dbe651ee0cb0a9f6018eec9eb3a3d2a69bff02b6"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-roman-numerals-starter",
+      "repository": "pi-campaign/final-roman-numerals-starter",
+      "family": "roman-numerals",
+      "revision": {
+        "content_sha256": "341d2f1c4456fb2db9c109eafc2ca06798bad0e87534bdadc03b70043128d461"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `roman_numerals` in task.py. Encode each integer in `encode` as a canonical Roman numeral and decode each string in `decode`. Support the standard subtractive notation from 1 through 3999. Return `{encoded: [...], decoded: [...]}`; invalid input items produce None in their corresponding result list. The public example is {\"decode\": [\"IV\", \"IX\", \"LVIII\", \"MCMXCIV\"], \"encode\": [4, 9, 58, 1994]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-roman-numerals-starter.py"
+        ],
+        "path": "private/final_verifiers/final-roman-numerals-starter.py",
+        "sha256": "44340ba1f34370035ccf04e87e97212237153744ddb82535f5d2fd6a7b01f6b7"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-roman-numerals-additive-encoder",
+      "repository": "pi-campaign/final-roman-numerals-additive-encoder",
+      "family": "roman-numerals",
+      "revision": {
+        "content_sha256": "111db14eaec9bc08cec13cc3cd783e64d4927e85380646c909105fbd1bf24b39"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `roman_numerals` in task.py. Encode each integer in `encode` as a canonical Roman numeral and decode each string in `decode`. Support the standard subtractive notation from 1 through 3999. Return `{encoded: [...], decoded: [...]}`; invalid input items produce None in their corresponding result list. The public example is {\"decode\": [\"IV\", \"IX\", \"LVIII\", \"MCMXCIV\"], \"encode\": [4, 9, 58, 1994]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-roman-numerals-additive-encoder.py"
+        ],
+        "path": "private/final_verifiers/final-roman-numerals-additive-encoder.py",
+        "sha256": "f48450681e95a09173a014af77c14985ab31bb129b28b98ad9be55a4aa435ce0"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-roman-numerals-additive-decoder",
+      "repository": "pi-campaign/final-roman-numerals-additive-decoder",
+      "family": "roman-numerals",
+      "revision": {
+        "content_sha256": "d7ac00b94e3a998b1cae623ddd0e967d5b7308e10d5625843b9407a4c1d311b3"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `roman_numerals` in task.py. Encode each integer in `encode` as a canonical Roman numeral and decode each string in `decode`. Support the standard subtractive notation from 1 through 3999. Return `{encoded: [...], decoded: [...]}`; invalid input items produce None in their corresponding result list. The public example is {\"decode\": [\"IV\", \"IX\", \"LVIII\", \"MCMXCIV\"], \"encode\": [4, 9, 58, 1994]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-roman-numerals-additive-decoder.py"
+        ],
+        "path": "private/final_verifiers/final-roman-numerals-additive-decoder.py",
+        "sha256": "c286b38bc998362324975196fcfb08f6e3ed3b48729f3cb9814f9b023b2b6937"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-roman-numerals-single-symbol-decoder",
+      "repository": "pi-campaign/final-roman-numerals-single-symbol-decoder",
+      "family": "roman-numerals",
+      "revision": {
+        "content_sha256": "bea5808c99b6efd5679cdcee73fef3f2352d346f5bc7d658db2bfeddb00bae00"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `roman_numerals` in task.py. Encode each integer in `encode` as a canonical Roman numeral and decode each string in `decode`. Support the standard subtractive notation from 1 through 3999. Return `{encoded: [...], decoded: [...]}`; invalid input items produce None in their corresponding result list. The public example is {\"decode\": [\"IV\", \"IX\", \"LVIII\", \"MCMXCIV\"], \"encode\": [4, 9, 58, 1994]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-roman-numerals-single-symbol-decoder.py"
+        ],
+        "path": "private/final_verifiers/final-roman-numerals-single-symbol-decoder.py",
+        "sha256": "03b8b051b33dc60988788bc2e54ef777f0550fc1d47a2e6be3eaa3001768375c"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-roman-numerals-multi-defect-long",
+      "repository": "pi-campaign/final-roman-numerals-multi-defect-long",
+      "family": "roman-numerals",
+      "revision": {
+        "content_sha256": "b11a7ba19f18c858a098a00bb1daefcc9894dace039ec4f06642b98b905bc6e9"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `roman_numerals` in task.py. Encode each integer in `encode` as a canonical Roman numeral and decode each string in `decode`. Support the standard subtractive notation from 1 through 3999. Return `{encoded: [...], decoded: [...]}`; invalid input items produce None in their corresponding result list. The public example is {\"decode\": [\"IV\", \"IX\", \"LVIII\", \"MCMXCIV\"], \"encode\": [4, 9, 58, 1994]}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-roman-numerals-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-roman-numerals-multi-defect-long.py",
+        "sha256": "afe7e68430eb0802d94e59eb37665ad03050476dc3fd08b01cf5f1ac25695479"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-markdown-todos-starter",
+      "repository": "pi-campaign/final-markdown-todos-starter",
+      "family": "markdown-todos",
+      "revision": {
+        "content_sha256": "47d3d82dfcbd23ee477b25d443a4825e05fa66fd39d015deee24c223821ff885"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `parse_markdown_todos` in task.py. Extract Markdown unordered-list checkboxes from `lines`. Recognize `-`, `*`, and `+` markers, a checkbox `[ ]`, `[x]`, or `[X]`, and at least one space between tokens. Return items with 1-based source `line`, exact leading-space count as `indent`, boolean `done`, and stripped `text`. Ignore all other lines. The public example is {\"lines\": [\"# Plan\", \"- [ ] Draft\", \"  * [x] Review\", \"+ [X] Ship\", \"- [x] \"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-markdown-todos-starter.py"
+        ],
+        "path": "private/final_verifiers/final-markdown-todos-starter.py",
+        "sha256": "a4087793df189080bdbc9c60c1f9dc5cc0b886405d34a75528bd03406f5dbe0c"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-markdown-todos-dash-only",
+      "repository": "pi-campaign/final-markdown-todos-dash-only",
+      "family": "markdown-todos",
+      "revision": {
+        "content_sha256": "e8c4eba969a14c879873f5c96ecb9b1c4e622d2a3c19fbd7e36c2db4e48a9f79"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `parse_markdown_todos` in task.py. Extract Markdown unordered-list checkboxes from `lines`. Recognize `-`, `*`, and `+` markers, a checkbox `[ ]`, `[x]`, or `[X]`, and at least one space between tokens. Return items with 1-based source `line`, exact leading-space count as `indent`, boolean `done`, and stripped `text`. Ignore all other lines. The public example is {\"lines\": [\"# Plan\", \"- [ ] Draft\", \"  * [x] Review\", \"+ [X] Ship\", \"- [x] \"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-markdown-todos-dash-only.py"
+        ],
+        "path": "private/final_verifiers/final-markdown-todos-dash-only.py",
+        "sha256": "c1678a0f228f32af9d077ab3d702ce94dcd03234d7fdfd19e28a572228ea2f14"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-markdown-todos-line-zero-based",
+      "repository": "pi-campaign/final-markdown-todos-line-zero-based",
+      "family": "markdown-todos",
+      "revision": {
+        "content_sha256": "c914fb4aaeaf781b7bbab577e7cb84b2331011da2daf08ca995de6a47456f665"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `parse_markdown_todos` in task.py. Extract Markdown unordered-list checkboxes from `lines`. Recognize `-`, `*`, and `+` markers, a checkbox `[ ]`, `[x]`, or `[X]`, and at least one space between tokens. Return items with 1-based source `line`, exact leading-space count as `indent`, boolean `done`, and stripped `text`. Ignore all other lines. The public example is {\"lines\": [\"# Plan\", \"- [ ] Draft\", \"  * [x] Review\", \"+ [X] Ship\", \"- [x] \"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-markdown-todos-line-zero-based.py"
+        ],
+        "path": "private/final_verifiers/final-markdown-todos-line-zero-based.py",
+        "sha256": "62a415eff2b79957be9deeada17cca23f0b035a8e5c2d19c63481450e0a156af"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-markdown-todos-checkbox-case",
+      "repository": "pi-campaign/final-markdown-todos-checkbox-case",
+      "family": "markdown-todos",
+      "revision": {
+        "content_sha256": "05e2153e2407fa14ef614987fad41a62fa67c9718068f863e9a45d01c9395d66"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `parse_markdown_todos` in task.py. Extract Markdown unordered-list checkboxes from `lines`. Recognize `-`, `*`, and `+` markers, a checkbox `[ ]`, `[x]`, or `[X]`, and at least one space between tokens. Return items with 1-based source `line`, exact leading-space count as `indent`, boolean `done`, and stripped `text`. Ignore all other lines. The public example is {\"lines\": [\"# Plan\", \"- [ ] Draft\", \"  * [x] Review\", \"+ [X] Ship\", \"- [x] \"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-markdown-todos-checkbox-case.py"
+        ],
+        "path": "private/final_verifiers/final-markdown-todos-checkbox-case.py",
+        "sha256": "057dbc0a64a4a97230f2403b394352554c5d3be2795835fb4cef56e9a284d72a"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-markdown-todos-multi-defect-long",
+      "repository": "pi-campaign/final-markdown-todos-multi-defect-long",
+      "family": "markdown-todos",
+      "revision": {
+        "content_sha256": "a9a431248d4f9e312cb9861d2486c43b0e4ccfe703fb2207b445ed025133e30d"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `parse_markdown_todos` in task.py. Extract Markdown unordered-list checkboxes from `lines`. Recognize `-`, `*`, and `+` markers, a checkbox `[ ]`, `[x]`, or `[X]`, and at least one space between tokens. Return items with 1-based source `line`, exact leading-space count as `indent`, boolean `done`, and stripped `text`. Ignore all other lines. The public example is {\"lines\": [\"# Plan\", \"- [ ] Draft\", \"  * [x] Review\", \"+ [X] Ship\", \"- [x] \"]}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-markdown-todos-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-markdown-todos-multi-defect-long.py",
+        "sha256": "1fd56c516e8fc58bf04f3d0df1cb7db98862fa8c3039cd734ad0ee5b4ef3407c"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-rolling-statistics-starter",
+      "repository": "pi-campaign/final-rolling-statistics-starter",
+      "family": "rolling-statistics",
+      "revision": {
+        "content_sha256": "968757f3387d13b9af8a2a45397ded4d6029e10c0bdcf6d978541c1162e1b64d"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `rolling_statistics` in task.py. Filter `values` to finite int/float values (booleans are invalid), then compute min, max, and median for each full contiguous window of positive integer size `window`. Return rows `{start, min, max, median}` with start as the index in the filtered values. An invalid window or no full window returns an empty list. The public example is {\"values\": [4, 1, 9, 2], \"window\": 3}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-rolling-statistics-starter.py"
+        ],
+        "path": "private/final_verifiers/final-rolling-statistics-starter.py",
+        "sha256": "b710b9c238feb33ee24f403b491c0d6097467387a6dada318103d6eb7dd52242"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-rolling-statistics-nonoverlapping",
+      "repository": "pi-campaign/final-rolling-statistics-nonoverlapping",
+      "family": "rolling-statistics",
+      "revision": {
+        "content_sha256": "11be681f4b33eec8cf588901e9e8d2315f85d812fe892b3902dbd6d0566be40e"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `rolling_statistics` in task.py. Filter `values` to finite int/float values (booleans are invalid), then compute min, max, and median for each full contiguous window of positive integer size `window`. Return rows `{start, min, max, median}` with start as the index in the filtered values. An invalid window or no full window returns an empty list. The public example is {\"values\": [4, 1, 9, 2], \"window\": 3}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-rolling-statistics-nonoverlapping.py"
+        ],
+        "path": "private/final_verifiers/final-rolling-statistics-nonoverlapping.py",
+        "sha256": "4e9d518d0c8b2d992f90dd23d85eed2a772f433c306a9fbd7252b84b8070c3e8"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-rolling-statistics-mean-as-median",
+      "repository": "pi-campaign/final-rolling-statistics-mean-as-median",
+      "family": "rolling-statistics",
+      "revision": {
+        "content_sha256": "a0a35a04d333cc4425830519e29f1db6c00652a4cbe4bdf109cdb3efc4c2ee9c"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `rolling_statistics` in task.py. Filter `values` to finite int/float values (booleans are invalid), then compute min, max, and median for each full contiguous window of positive integer size `window`. Return rows `{start, min, max, median}` with start as the index in the filtered values. An invalid window or no full window returns an empty list. The public example is {\"values\": [4, 1, 9, 2], \"window\": 3}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-rolling-statistics-mean-as-median.py"
+        ],
+        "path": "private/final_verifiers/final-rolling-statistics-mean-as-median.py",
+        "sha256": "7046430a537939e637bbd9be0bfb5890ec2c3b97d1e69529d996892623f9ab54"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-rolling-statistics-sorted-before-windowing",
+      "repository": "pi-campaign/final-rolling-statistics-sorted-before-windowing",
+      "family": "rolling-statistics",
+      "revision": {
+        "content_sha256": "37c54d5d713eca333668ef2e97fab30f84b602880894803ccc5cd989bd3a7352"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `rolling_statistics` in task.py. Filter `values` to finite int/float values (booleans are invalid), then compute min, max, and median for each full contiguous window of positive integer size `window`. Return rows `{start, min, max, median}` with start as the index in the filtered values. An invalid window or no full window returns an empty list. The public example is {\"values\": [4, 1, 9, 2], \"window\": 3}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-rolling-statistics-sorted-before-windowing.py"
+        ],
+        "path": "private/final_verifiers/final-rolling-statistics-sorted-before-windowing.py",
+        "sha256": "2b9d425104aa578f9b142ced6479825a6a8d7057ab98bbc6745df613f2837150"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-rolling-statistics-multi-defect-long",
+      "repository": "pi-campaign/final-rolling-statistics-multi-defect-long",
+      "family": "rolling-statistics",
+      "revision": {
+        "content_sha256": "d6ed8be8571c8de670b91f1bb2a09455b149b67b185127cf688579652ef2b7f4"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `rolling_statistics` in task.py. Filter `values` to finite int/float values (booleans are invalid), then compute min, max, and median for each full contiguous window of positive integer size `window`. Return rows `{start, min, max, median}` with start as the index in the filtered values. An invalid window or no full window returns an empty list. The public example is {\"values\": [4, 1, 9, 2], \"window\": 3}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-rolling-statistics-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-rolling-statistics-multi-defect-long.py",
+        "sha256": "d381cd72547544f1f1287f61e2c7edab173e720b8205b2c8a45e9f10274dcc09"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-grid-word-search-starter",
+      "repository": "pi-campaign/final-grid-word-search-starter",
+      "family": "grid-word-search",
+      "revision": {
+        "content_sha256": "9f6ae47a22ad4472b91ca3d5c6b7cebef406669e54e5308fbec2abb8c7e3f274"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `find_grid_words` in task.py. For each requested word, find the first path in a ragged grid of single character strings. Search start cells row-major, then the eight neighboring directions in row-major offset order. A path may not reuse a cell; there is no wrapping. Return a list preserving requested-word order, each item `{word, path}` where path is a list of `[row, column]` pairs or None. Empty words have an empty path. Matching is case-sensitive. The public example is {\"grid\": [\"CATS\", \"RTAE\", \"DOGS\"], \"words\": [\"CAT\", \"STAR\", \"DOG\", \"CRD\", \"CAC\", \"MISSING\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-grid-word-search-starter.py"
+        ],
+        "path": "private/final_verifiers/final-grid-word-search-starter.py",
+        "sha256": "e3f12cf73c5a819b2a26407966a23cf3d473c8728fb585814995d75151e0ecaa"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-grid-word-search-horizontal-only",
+      "repository": "pi-campaign/final-grid-word-search-horizontal-only",
+      "family": "grid-word-search",
+      "revision": {
+        "content_sha256": "1ca18500ee3d6f3984c3706e491a5df4bc11cc077e39a589fab394f2d44b55b9"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `find_grid_words` in task.py. For each requested word, find the first path in a ragged grid of single character strings. Search start cells row-major, then the eight neighboring directions in row-major offset order. A path may not reuse a cell; there is no wrapping. Return a list preserving requested-word order, each item `{word, path}` where path is a list of `[row, column]` pairs or None. Empty words have an empty path. Matching is case-sensitive. The public example is {\"grid\": [\"CATS\", \"RTAE\", \"DOGS\"], \"words\": [\"CAT\", \"STAR\", \"DOG\", \"CRD\", \"CAC\", \"MISSING\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-grid-word-search-horizontal-only.py"
+        ],
+        "path": "private/final_verifiers/final-grid-word-search-horizontal-only.py",
+        "sha256": "e3f12cf73c5a819b2a26407966a23cf3d473c8728fb585814995d75151e0ecaa"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-grid-word-search-reversed-path",
+      "repository": "pi-campaign/final-grid-word-search-reversed-path",
+      "family": "grid-word-search",
+      "revision": {
+        "content_sha256": "0933a71e1be856a773f7779b7dfdeb42fdc90750a3d045386b83f667415a7ada"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `find_grid_words` in task.py. For each requested word, find the first path in a ragged grid of single character strings. Search start cells row-major, then the eight neighboring directions in row-major offset order. A path may not reuse a cell; there is no wrapping. Return a list preserving requested-word order, each item `{word, path}` where path is a list of `[row, column]` pairs or None. Empty words have an empty path. Matching is case-sensitive. The public example is {\"grid\": [\"CATS\", \"RTAE\", \"DOGS\"], \"words\": [\"CAT\", \"STAR\", \"DOG\", \"CRD\", \"CAC\", \"MISSING\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-grid-word-search-reversed-path.py"
+        ],
+        "path": "private/final_verifiers/final-grid-word-search-reversed-path.py",
+        "sha256": "e3f12cf73c5a819b2a26407966a23cf3d473c8728fb585814995d75151e0ecaa"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-grid-word-search-reusable-cells",
+      "repository": "pi-campaign/final-grid-word-search-reusable-cells",
+      "family": "grid-word-search",
+      "revision": {
+        "content_sha256": "3592a2316f10ff731a079918b020d4bb41bf31596a233db501837fd239ad952d"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `find_grid_words` in task.py. For each requested word, find the first path in a ragged grid of single character strings. Search start cells row-major, then the eight neighboring directions in row-major offset order. A path may not reuse a cell; there is no wrapping. Return a list preserving requested-word order, each item `{word, path}` where path is a list of `[row, column]` pairs or None. Empty words have an empty path. Matching is case-sensitive. The public example is {\"grid\": [\"CATS\", \"RTAE\", \"DOGS\"], \"words\": [\"CAT\", \"STAR\", \"DOG\", \"CRD\", \"CAC\", \"MISSING\"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-grid-word-search-reusable-cells.py"
+        ],
+        "path": "private/final_verifiers/final-grid-word-search-reusable-cells.py",
+        "sha256": "e3f12cf73c5a819b2a26407966a23cf3d473c8728fb585814995d75151e0ecaa"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-grid-word-search-multi-defect-long",
+      "repository": "pi-campaign/final-grid-word-search-multi-defect-long",
+      "family": "grid-word-search",
+      "revision": {
+        "content_sha256": "fcece5fe1090b899e513fc9c9c9c36768dbf50297cd522f9ca0beec3254cc0f0"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `find_grid_words` in task.py. For each requested word, find the first path in a ragged grid of single character strings. Search start cells row-major, then the eight neighboring directions in row-major offset order. A path may not reuse a cell; there is no wrapping. Return a list preserving requested-word order, each item `{word, path}` where path is a list of `[row, column]` pairs or None. Empty words have an empty path. Matching is case-sensitive. The public example is {\"grid\": [\"CATS\", \"RTAE\", \"DOGS\"], \"words\": [\"CAT\", \"STAR\", \"DOG\", \"CRD\", \"CAC\", \"MISSING\"]}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-grid-word-search-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-grid-word-search-multi-defect-long.py",
+        "sha256": "15dd657eebb7eaa58eeb18e994d82ee94250fee45563a7faf8e1ba9ef2e181a5"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-text-wrap-starter",
+      "repository": "pi-campaign/final-text-wrap-starter",
+      "family": "text-wrap",
+      "revision": {
+        "content_sha256": "31c81f6ea30d3019a1ab6d9fa9a0ae8d531c57e1c929a658071a180b230ecf21"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `wrap_text` in task.py. Wrap each source line of `text` independently to a positive integer `width`, counting Python string characters. Collapse runs of whitespace between words to one space, trim leading/trailing whitespace, and preserve empty source lines as empty output lines. Do not split long words; place each long word on its own line. Return the wrapped lines as a list. The public example is {\"text\": \"Small\\nwords fit on a line\", \"width\": 12}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-text-wrap-starter.py"
+        ],
+        "path": "private/final_verifiers/final-text-wrap-starter.py",
+        "sha256": "aa85f5280abf06a11cd46e0603c2bfa0093d06c6630da42d3aee5b28eb74848d"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-text-wrap-hard-slice",
+      "repository": "pi-campaign/final-text-wrap-hard-slice",
+      "family": "text-wrap",
+      "revision": {
+        "content_sha256": "fc48d062b78b9729e6e03d1ed937cb37617b53ecf1efe38d4cfd747941cf6f37"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `wrap_text` in task.py. Wrap each source line of `text` independently to a positive integer `width`, counting Python string characters. Collapse runs of whitespace between words to one space, trim leading/trailing whitespace, and preserve empty source lines as empty output lines. Do not split long words; place each long word on its own line. Return the wrapped lines as a list. The public example is {\"text\": \"Small\\nwords fit on a line\", \"width\": 12}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-text-wrap-hard-slice.py"
+        ],
+        "path": "private/final_verifiers/final-text-wrap-hard-slice.py",
+        "sha256": "aa85f5280abf06a11cd46e0603c2bfa0093d06c6630da42d3aee5b28eb74848d"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-text-wrap-no-wrap",
+      "repository": "pi-campaign/final-text-wrap-no-wrap",
+      "family": "text-wrap",
+      "revision": {
+        "content_sha256": "48b29764fdee5fb93d37c70134fef8f386d1e1f2c4e7f9dc3f6661600e69b614"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `wrap_text` in task.py. Wrap each source line of `text` independently to a positive integer `width`, counting Python string characters. Collapse runs of whitespace between words to one space, trim leading/trailing whitespace, and preserve empty source lines as empty output lines. Do not split long words; place each long word on its own line. Return the wrapped lines as a list. The public example is {\"text\": \"Small\\nwords fit on a line\", \"width\": 12}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-text-wrap-no-wrap.py"
+        ],
+        "path": "private/final_verifiers/final-text-wrap-no-wrap.py",
+        "sha256": "aa85f5280abf06a11cd46e0603c2bfa0093d06c6630da42d3aee5b28eb74848d"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-text-wrap-global-paragraph",
+      "repository": "pi-campaign/final-text-wrap-global-paragraph",
+      "family": "text-wrap",
+      "revision": {
+        "content_sha256": "1e12e7b74aeeddd811b937dd13527d125d718aff189ed8c43cb8453c0c2a6b92"
+      },
+      "split": "final",
+      "difficulty": "bounded",
+      "prompt": "Repair `wrap_text` in task.py. Wrap each source line of `text` independently to a positive integer `width`, counting Python string characters. Collapse runs of whitespace between words to one space, trim leading/trailing whitespace, and preserve empty source lines as empty output lines. Do not split long words; place each long word on its own line. Return the wrapped lines as a list. The public example is {\"text\": \"Small\\nwords fit on a line\", \"width\": 12}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-text-wrap-global-paragraph.py"
+        ],
+        "path": "private/final_verifiers/final-text-wrap-global-paragraph.py",
+        "sha256": "aa85f5280abf06a11cd46e0603c2bfa0093d06c6630da42d3aee5b28eb74848d"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "final-text-wrap-multi-defect-long",
+      "repository": "pi-campaign/final-text-wrap-multi-defect-long",
+      "family": "text-wrap",
+      "revision": {
+        "content_sha256": "3a029df398b2681b161e6e57cf341806cc9dca715d5165b632033fa8de579b60"
+      },
+      "split": "final",
+      "difficulty": "long",
+      "prompt": "Repair `wrap_text` in task.py. Wrap each source line of `text` independently to a positive integer `width`, counting Python string characters. Collapse runs of whitespace between words to one space, trim leading/trailing whitespace, and preserve empty source lines as empty output lines. Do not split long words; place each long word on its own line. Return the wrapped lines as a list. The public example is {\"text\": \"Small\\nwords fit on a line\", \"width\": 12}. Preserve the function name and accept a mapping as its single argument. Handle malformed values and the full set of boundary cases while preserving deterministic output.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/final-text-wrap-multi-defect-long.py"
+        ],
+        "path": "private/final_verifiers/final-text-wrap-multi-defect-long.py",
+        "sha256": "a5f87889858ac555cb75ead34aa10b14f4613a16a08b47af988bc73f87d9cc34"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi holdout mutation recipes",
+        "created_at": "2026-11-26"
+      }
+    }
+  ],
+  "frozen_hash": "6419c5dba5d22677c502245d100ecfae590f754aebc83f50c3a9e2c2ba2bffec"
+}

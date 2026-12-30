@@ -1,0 +1,18 @@
+import importlib.util
+import json
+from pathlib import Path
+
+candidate = Path.cwd().resolve() / "task.py"
+spec = importlib.util.spec_from_file_location("candidate_task", candidate)
+if spec is None or spec.loader is None:
+    raise RuntimeError("candidate task could not be loaded")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+cases = json.loads('[{"expected":{"cache":"on","port":31},"input":{"cli":{"PORT":31},"defaults":{"Cache":"off","port":30},"environment":{"CACHE":"on"}}},{"expected":{"theme":"contrast"},"input":{"cli":{"theme":"contrast"},"defaults":{"theme":"light"},"environment":{"  ":"ignored","THEME":"dark"}}},{"expected":{"extra":2,"path":"/cli"},"input":{"cli":{" extra ":2,"PATH":"/cli"},"defaults":{"path":"/base"},"environment":{"Path":"/env"}}}]')
+for index, case in enumerate(cases):
+    try:
+        actual = module.resolve_settings(case["input"])
+    except ValueError:
+        actual = {"__error__": "ValueError"}
+    if actual != case["expected"]:
+        raise AssertionError(f"hidden case {index} did not satisfy the contract")

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "source_policy": "original synthetic repairs; no external/private repositories",
+  "pilot_task_count": 8,
+  "new_distinct_repairs": 40,
+  "total_task_count": 48,
+  "family_count": 8,
+  "new_difficulty": {
+    "bounded": 32,
+    "long": 8
+  },
+  "total_difficulty": {
+    "bounded": 36,
+    "long": 12
+  },
+  "final_task_count": 40,
+  "train_final_repository_overlap": [],
+  "train_final_family_overlap": [],
+  "new_task_count_by_family": {
+    "accounting-rollup": 5,
+    "dependency-ordering": 5,
+    "interval-coalescing": 5,
+    "label-normalization": 5,
+    "page-merging": 5,
+    "retry-planning": 5,
+    "settings-precedence": 5,
+    "stock-reservation": 5
+  },
+  "dataset_revision": "b495410b67f0282e96b58ac1c3fbd3bfb19b6014446e6bade9d69c8ccfc7bee1",
+  "all_qualified": true,
+  "pilot_dataset_revision": "a57ad2151fb8edaef53c7f6b163408bfcba1061d56abe58c0493ab50d9e85eec",
+  "pilot_train_manifest_sha256": "63601c8354b2fa0ba492c98c9ee3f74343e2f2ecf2cbb2933a5bd590a4b8e46c",
+  "train_manifest_sha256": "7584bac0669e60d71227eb0b19dded1353f4d7527b763f4b58b25829a46396fc",
+  "pilot_qualification_receipts_sha256": "3eeafe98e9cc2ac0d6cd76bcb317cf151f5fd86c856928401c3bea24b772922c",
+  "qualification_receipts_sha256": "a229a9ad42d543616e60aa17598ac20ca690fcb294a5e4ab2750c69f3754139f",
+  "all_new_tasks_qualified": true,
+  "pilot_task_rows_preserved_exactly": true,
+  "pilot_jsonl_rows_preserved_exactly": true,
+  "pilot_verifier_bytes_preserved": true
+}

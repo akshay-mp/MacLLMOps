@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "task_id": "email-normalization-001",
+      "repository": "pi-modal-fixtures/basic-repo",
+      "family": "string-normalization",
+      "revision": {
+        "content_sha256": "99f298c812fcbcefcf74099ed0dc785fad2109963dfc8dfc7af34ff45feec385"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Fix normalize_email so it trims surrounding whitespace and lowercases the address. Keep the public function signature unchanged.",
+      "owned_paths": [
+        "normalizer.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_normalizer.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/basic_repo_verifier.py"
+        ],
+        "path": "private/basic_repo_verifier.py",
+        "sha256": "39e98a4d8e312c89a1b1cceb37d0f1a97d8920b6244f11b745e0fa78f2addf1d"
+      },
+      "provenance": {
+        "source": "authored-offline-fixture",
+        "authored_by": "Codex",
+        "created_at": "2026-11-26"
+      }
+    }
+  ],
+  "frozen_hash": "14cb8c3c98b791fcaebe7202c122089b047d039b4946f6d22eacac3f81ff861e"
+}

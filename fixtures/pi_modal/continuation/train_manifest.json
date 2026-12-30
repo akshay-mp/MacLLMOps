@@ -1,0 +1,1686 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "task_id": "train-label-normalization-01",
+      "repository": "pi-campaign/train-label-normalization-01",
+      "family": "label-normalization",
+      "revision": {
+        "content_sha256": "f086500c1303336648fac709026f5f36132734dee525fdbda5fe1f75f4bf14da"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Queue 2 \", \"queue 2\", \"\", \"DONE-2 \"]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-label-normalization-01.py"
+        ],
+        "path": "private/verifiers/train-label-normalization-01.py",
+        "sha256": "ea4b7b76ecc29d5e7cb83656ccefaffb0b04d08997283ef8bea94e17892803d8"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-accounting-rollup-01",
+      "repository": "pi-campaign/train-accounting-rollup-01",
+      "family": "accounting-rollup",
+      "revision": {
+        "content_sha256": "3a6da3d073d41fda1ab4d42b0b49a9dcfe6bfc1130eaa163c5d35b771fc40a56"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \" A-2 \", \"cents\": 125}, {\"account\": \"B-2\", \"cents\": -40}, {\"account\": \"A-2\", \"cents\": 15}]}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-accounting-rollup-01.py"
+        ],
+        "path": "private/verifiers/train-accounting-rollup-01.py",
+        "sha256": "e95afa43e51200f3d23b04eae4b363bb735d3142759657daea81c38125e95b1a"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-stock-reservation-01",
+      "repository": "pi-campaign/train-stock-reservation-01",
+      "family": "stock-reservation",
+      "revision": {
+        "content_sha256": "f22bcee86dda201ff90ad7ca4f30d155e3798444c1e2914bb1336ad8c35e212b"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"one\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"two\", \"quantity\": 4, \"sku\": \"S\"}, {\"id\": \"three\", \"quantity\": 1, \"sku\": \"T\"}], \"stock\": {\"S\": 6, \"T\": 1}}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-stock-reservation-01.py"
+        ],
+        "path": "private/verifiers/train-stock-reservation-01.py",
+        "sha256": "b792638bf0964cd4ece89ea340a682a2ad90169d0917c8ba5eeb29056027301c"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-interval-coalescing-01",
+      "repository": "pi-campaign/train-interval-coalescing-01",
+      "family": "interval-coalescing",
+      "revision": {
+        "content_sha256": "aaea51ed96f6077f39d3c3610f9247a5815a9f40de70a9b5477ea1eeab93cae6"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 13, \"start\": 10}, {\"end\": 3, \"start\": 1}, {\"end\": 5, \"start\": 3}, {\"end\": 20, \"start\": 20}]}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-interval-coalescing-01.py"
+        ],
+        "path": "private/verifiers/train-interval-coalescing-01.py",
+        "sha256": "51cc7f2f269db078daea9989784a7302abf84fa9968bb0a8521239d810ff8b58"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-page-merging-01",
+      "repository": "pi-campaign/train-page-merging-01",
+      "family": "page-merging",
+      "revision": {
+        "content_sha256": "2d841165b0df7cca5e0a0bdc6a636d0be5e68b827fae1a535e1800e5483813b1"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"a-2\", \"v\": 1}, {\"id\": \"b-2\", \"v\": 2}]}, {\"items\": [{\"id\": \"a-2\", \"v\": 9}, {\"id\": \"c-2\", \"v\": 3}]}]}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-page-merging-01.py"
+        ],
+        "path": "private/verifiers/train-page-merging-01.py",
+        "sha256": "6438180639e9089922a6f35db3f46c6c583ae24255046254f2a7c710a4f3b16d"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-retry-planning-01",
+      "repository": "pi-campaign/train-retry-planning-01",
+      "family": "retry-planning",
+      "revision": {
+        "content_sha256": "45dbe88acc4dc465173901a379ef23a3118e6c7643522928d67df201e24150a4"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 5, \"base_seconds\": 1.2, \"factor\": 2, \"max_seconds\": 5}. Preserve the function name and accept a mapping as its single argument.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-retry-planning-01.py"
+        ],
+        "path": "private/verifiers/train-retry-planning-01.py",
+        "sha256": "04205cc787bf4bd2755e82036f52bd9cd9ff9ef6328466659fc977d8500b4062"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-dependency-ordering-01",
+      "repository": "pi-campaign/train-dependency-ordering-01",
+      "family": "dependency-ordering",
+      "revision": {
+        "content_sha256": "6361ada3c180e06e9d7052f888397d3d3ba47839d15056f43737766924c08a20"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"build\": [\"lint\"], \"lint\": [], \"publish\": [\"test\"], \"test\": [\"build\"]}}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-dependency-ordering-01.py"
+        ],
+        "path": "private/verifiers/train-dependency-ordering-01.py",
+        "sha256": "0e93ad2e740ff9cbe9a57b3036017e24b28ecfc7b859749f3da0e31f2073581c"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "train-settings-precedence-01",
+      "repository": "pi-campaign/train-settings-precedence-01",
+      "family": "settings-precedence",
+      "revision": {
+        "content_sha256": "8251b8953417208a8fb66b939a4dd1a263c6562375b2903d82e18e0033e4df62"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\" region \": \"north\"}, \"defaults\": {\"limit\": 10, \"region\": \"west\"}, \"environment\": {\"REGION\": \"east\", \"debug\": true}}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/train-settings-precedence-01.py"
+        ],
+        "path": "private/verifiers/train-settings-precedence-01.py",
+        "sha256": "4df25bebcaafd0b8b3627ec39f588463ff81a16ca05bca5d70629d96bfb574ae"
+      },
+      "provenance": {
+        "source": "original-deterministic-synthetic-repository",
+        "authored_by": "Pi coding campaign generator",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-label-normalization-trim-without-dedup",
+      "repository": "pi-campaign/continuation-label-normalization-trim-without-dedup",
+      "family": "label-normalization",
+      "revision": {
+        "content_sha256": "810ab6c9825fa8c088fb276ec6d6a3cd6815203c28e1beff4d976b2d7a4542dd"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Queue 2 \", \"queue 2\", \"\", \"DONE-2 \"]}. Preserve the function name and accept a mapping as its single argument. Task reference: cd53b3d43124.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-label-normalization-trim-without-dedup.py"
+        ],
+        "path": "private/verifiers/continuation-label-normalization-trim-without-dedup.py",
+        "sha256": "c76ad26d3d18f3ec21c0f19d3b298951d4042958182b2c40b586d25aae61d232"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-label-normalization-sorted-output",
+      "repository": "pi-campaign/continuation-label-normalization-sorted-output",
+      "family": "label-normalization",
+      "revision": {
+        "content_sha256": "d8b37cd6375b921029f62c47733094a9567dbf32b09631dc26076bbc180a6ad6"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Queue 2 \", \"queue 2\", \"\", \"DONE-2 \"]}. Preserve the function name and accept a mapping as its single argument. Task reference: 6e72a7effbce.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-label-normalization-sorted-output.py"
+        ],
+        "path": "private/verifiers/continuation-label-normalization-sorted-output.py",
+        "sha256": "c76ad26d3d18f3ec21c0f19d3b298951d4042958182b2c40b586d25aae61d232"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-label-normalization-ascii-case-only",
+      "repository": "pi-campaign/continuation-label-normalization-ascii-case-only",
+      "family": "label-normalization",
+      "revision": {
+        "content_sha256": "084121dfb191debd660c00feb7b738fbc6f7766dd16ba0cb900c7bbc16f20b65"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Straße \", \"STRASSE\", \"  \", \"Review-2\"]}. Preserve the function name and accept a mapping as its single argument. Task reference: 5562833df2bb.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-label-normalization-ascii-case-only.py"
+        ],
+        "path": "private/verifiers/continuation-label-normalization-ascii-case-only.py",
+        "sha256": "4264709b0c2ce6678a50087b426874ade2f4bcad1dc0e55a2a934d6f9ae5cf24"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-label-normalization-dedup-before-trim",
+      "repository": "pi-campaign/continuation-label-normalization-dedup-before-trim",
+      "family": "label-normalization",
+      "revision": {
+        "content_sha256": "2242cff0957439b9c23c6e0197eeb35a46ff6ce5634425d6668ef340bd08f025"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Queue 2 \", \"queue 2\", \"\", \"DONE-2 \"]}. Preserve the function name and accept a mapping as its single argument. Task reference: 01b8384f18e1.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-label-normalization-dedup-before-trim.py"
+        ],
+        "path": "private/verifiers/continuation-label-normalization-dedup-before-trim.py",
+        "sha256": "c76ad26d3d18f3ec21c0f19d3b298951d4042958182b2c40b586d25aae61d232"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-label-normalization-multidefect-unordered",
+      "repository": "pi-campaign/continuation-label-normalization-multidefect-unordered",
+      "family": "label-normalization",
+      "revision": {
+        "content_sha256": "6b59d8b1c939d87ad7069e472d36e2240d262db3457c70723460e01940dda815"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Queue 2 \", \"queue 2\", \"\", \"DONE-2 \"]}. Preserve the function name and accept a mapping as its single argument. Task reference: a9c3fcafd6d6. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-label-normalization-multidefect-unordered.py"
+        ],
+        "path": "private/verifiers/continuation-label-normalization-multidefect-unordered.py",
+        "sha256": "c76ad26d3d18f3ec21c0f19d3b298951d4042958182b2c40b586d25aae61d232"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-accounting-rollup-drops-refunds",
+      "repository": "pi-campaign/continuation-accounting-rollup-drops-refunds",
+      "family": "accounting-rollup",
+      "revision": {
+        "content_sha256": "0042ed148c7c269f43d35e73cf3f5387bf1bf4cf5ec41209e2d1bb4292d90348"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \" A-2 \", \"cents\": 125}, {\"account\": \"B-2\", \"cents\": -40}, {\"account\": \"A-2\", \"cents\": 15}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 9509f329fb89.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-accounting-rollup-drops-refunds.py"
+        ],
+        "path": "private/verifiers/continuation-accounting-rollup-drops-refunds.py",
+        "sha256": "249766dae289db8e0f16dabdc230db4d16b071359446bb2b6f3e1b1a2ad0791a"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-accounting-rollup-last-row-wins",
+      "repository": "pi-campaign/continuation-accounting-rollup-last-row-wins",
+      "family": "accounting-rollup",
+      "revision": {
+        "content_sha256": "4e5e4cd2148658cc4566c99eabdf2e6112b199209053e12e8d33401507f29a0c"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \" A-2 \", \"cents\": 125}, {\"account\": \"B-2\", \"cents\": -40}, {\"account\": \"A-2\", \"cents\": 15}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 7a8fcd3aad58.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-accounting-rollup-last-row-wins.py"
+        ],
+        "path": "private/verifiers/continuation-accounting-rollup-last-row-wins.py",
+        "sha256": "249766dae289db8e0f16dabdc230db4d16b071359446bb2b6f3e1b1a2ad0791a"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-accounting-rollup-no-trim",
+      "repository": "pi-campaign/continuation-accounting-rollup-no-trim",
+      "family": "accounting-rollup",
+      "revision": {
+        "content_sha256": "a6d18d719391d605c79b735f3138c6899b7ed05fc545ae06621dd6f26562a1c7"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \" A-2 \", \"cents\": 125}, {\"account\": \"B-2\", \"cents\": -40}, {\"account\": \"A-2\", \"cents\": 15}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 0d6e28ca3715.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-accounting-rollup-no-trim.py"
+        ],
+        "path": "private/verifiers/continuation-accounting-rollup-no-trim.py",
+        "sha256": "249766dae289db8e0f16dabdc230db4d16b071359446bb2b6f3e1b1a2ad0791a"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-accounting-rollup-coerces-invalid-cents",
+      "repository": "pi-campaign/continuation-accounting-rollup-coerces-invalid-cents",
+      "family": "accounting-rollup",
+      "revision": {
+        "content_sha256": "5e5b7243d480e9be4b2cd07d642c21c97e7d05d349b1c6d6d9bf070bfadba31b"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \"Z-2\", \"cents\": 0}, {\"account\": \" \", \"cents\": 90}, {\"account\": \"A-2\", \"cents\": \"7\"}, null]}. Preserve the function name and accept a mapping as its single argument. Task reference: aed2afef24b3.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-accounting-rollup-coerces-invalid-cents.py"
+        ],
+        "path": "private/verifiers/continuation-accounting-rollup-coerces-invalid-cents.py",
+        "sha256": "4131fa3f8ec7b7ae858cbecf8009354ebd34dbbd3d3999435eaf1e2b66d80dc8"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-accounting-rollup-multidefect-positive-last",
+      "repository": "pi-campaign/continuation-accounting-rollup-multidefect-positive-last",
+      "family": "accounting-rollup",
+      "revision": {
+        "content_sha256": "00e49a729ae80802c6c7dd71f2c58cdfdb3be2e1780d28c548251cbd620a3de7"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \" A-2 \", \"cents\": 125}, {\"account\": \"B-2\", \"cents\": -40}, {\"account\": \"A-2\", \"cents\": 15}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 3c9fadc3bee3. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-accounting-rollup-multidefect-positive-last.py"
+        ],
+        "path": "private/verifiers/continuation-accounting-rollup-multidefect-positive-last.py",
+        "sha256": "249766dae289db8e0f16dabdc230db4d16b071359446bb2b6f3e1b1a2ad0791a"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-stock-reservation-partial-fulfillment",
+      "repository": "pi-campaign/continuation-stock-reservation-partial-fulfillment",
+      "family": "stock-reservation",
+      "revision": {
+        "content_sha256": "1fba4ebfae5965b02ad03992502747ddddcb5f026654995b3b98882bfa61962d"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"one\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"two\", \"quantity\": 4, \"sku\": \"S\"}, {\"id\": \"three\", \"quantity\": 1, \"sku\": \"T\"}], \"stock\": {\"S\": 6, \"T\": 1}}. Preserve the function name and accept a mapping as its single argument. Task reference: af30d85b6e82.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-stock-reservation-partial-fulfillment.py"
+        ],
+        "path": "private/verifiers/continuation-stock-reservation-partial-fulfillment.py",
+        "sha256": "0da1b6c11197748b23480133d86245bc84e248ffe3ab0d0e6a585038f820cc29"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-stock-reservation-no-decrement",
+      "repository": "pi-campaign/continuation-stock-reservation-no-decrement",
+      "family": "stock-reservation",
+      "revision": {
+        "content_sha256": "95f9934e52b5ee3e5ec8dbc35d6c52249d70f3f28311cf1624ce378d10bdea2d"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"one\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"two\", \"quantity\": 4, \"sku\": \"S\"}, {\"id\": \"three\", \"quantity\": 1, \"sku\": \"T\"}], \"stock\": {\"S\": 6, \"T\": 1}}. Preserve the function name and accept a mapping as its single argument. Task reference: 9dcf6204352a.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-stock-reservation-no-decrement.py"
+        ],
+        "path": "private/verifiers/continuation-stock-reservation-no-decrement.py",
+        "sha256": "0da1b6c11197748b23480133d86245bc84e248ffe3ab0d0e6a585038f820cc29"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-stock-reservation-reject-exact-fit",
+      "repository": "pi-campaign/continuation-stock-reservation-reject-exact-fit",
+      "family": "stock-reservation",
+      "revision": {
+        "content_sha256": "b2a280375a2eb138bafccec090e22f61e820ff03e1423bdbbbe27752accfd8e5"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"one\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"two\", \"quantity\": 4, \"sku\": \"S\"}, {\"id\": \"three\", \"quantity\": 1, \"sku\": \"T\"}], \"stock\": {\"S\": 6, \"T\": 1}}. Preserve the function name and accept a mapping as its single argument. Task reference: 3430a8278b2b.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-stock-reservation-reject-exact-fit.py"
+        ],
+        "path": "private/verifiers/continuation-stock-reservation-reject-exact-fit.py",
+        "sha256": "0da1b6c11197748b23480133d86245bc84e248ffe3ab0d0e6a585038f820cc29"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-stock-reservation-accept-zero",
+      "repository": "pi-campaign/continuation-stock-reservation-accept-zero",
+      "family": "stock-reservation",
+      "revision": {
+        "content_sha256": "81c1babd084fbe97ec9a6e584c3b85042fa30482fcff97237ecfc164df2ecc8f"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"bad\", \"quantity\": 0, \"sku\": \"S\"}, {\"id\": \"large\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"ok\", \"quantity\": 1, \"sku\": \"X\"}], \"stock\": {\"S\": 2}}. Preserve the function name and accept a mapping as its single argument. Task reference: 1cbe74986483.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-stock-reservation-accept-zero.py"
+        ],
+        "path": "private/verifiers/continuation-stock-reservation-accept-zero.py",
+        "sha256": "1958f98d3df805f960997304c95e02bdf505db344da6e96945755ec978db5f8f"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-stock-reservation-multidefect-unsafe-stock",
+      "repository": "pi-campaign/continuation-stock-reservation-multidefect-unsafe-stock",
+      "family": "stock-reservation",
+      "revision": {
+        "content_sha256": "7e49bb25614218b4c3326e2c9693b3b814105bfbe65281c31eb06c6e1eec3f7e"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"bad\", \"quantity\": 0, \"sku\": \"S\"}, {\"id\": \"large\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"ok\", \"quantity\": 1, \"sku\": \"X\"}], \"stock\": {\"S\": 2}}. Preserve the function name and accept a mapping as its single argument. Task reference: 4b930eb4fef7. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-stock-reservation-multidefect-unsafe-stock.py"
+        ],
+        "path": "private/verifiers/continuation-stock-reservation-multidefect-unsafe-stock.py",
+        "sha256": "1958f98d3df805f960997304c95e02bdf505db344da6e96945755ec978db5f8f"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-interval-coalescing-strict-overlap",
+      "repository": "pi-campaign/continuation-interval-coalescing-strict-overlap",
+      "family": "interval-coalescing",
+      "revision": {
+        "content_sha256": "d9ceaa1d93aa3cae069f7528933adbd84eeecc99a3205656dcf56b688dd8a8d5"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 13, \"start\": 10}, {\"end\": 3, \"start\": 1}, {\"end\": 5, \"start\": 3}, {\"end\": 20, \"start\": 20}]}. Preserve the function name and accept a mapping as its single argument. Task reference: b9b7b386b92a.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-interval-coalescing-strict-overlap.py"
+        ],
+        "path": "private/verifiers/continuation-interval-coalescing-strict-overlap.py",
+        "sha256": "bc0ecf29fcf804f2d1798c16c79fa0f62460ac9b62cd14f0366da21c5a3ba733"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-interval-coalescing-input-order-only",
+      "repository": "pi-campaign/continuation-interval-coalescing-input-order-only",
+      "family": "interval-coalescing",
+      "revision": {
+        "content_sha256": "923e903f20f8fa9854561f552c6ef7bb667327568853f89a1e382594afd25ccf"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 13, \"start\": 10}, {\"end\": 3, \"start\": 1}, {\"end\": 5, \"start\": 3}, {\"end\": 20, \"start\": 20}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 72ee1bf0d2b1.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-interval-coalescing-input-order-only.py"
+        ],
+        "path": "private/verifiers/continuation-interval-coalescing-input-order-only.py",
+        "sha256": "bc0ecf29fcf804f2d1798c16c79fa0f62460ac9b62cd14f0366da21c5a3ba733"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-interval-coalescing-drop-points",
+      "repository": "pi-campaign/continuation-interval-coalescing-drop-points",
+      "family": "interval-coalescing",
+      "revision": {
+        "content_sha256": "a1fd985385ca9901f4dc91e9127794d208f6094506aa44ec9489c066e4192178"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 13, \"start\": 10}, {\"end\": 3, \"start\": 1}, {\"end\": 5, \"start\": 3}, {\"end\": 20, \"start\": 20}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 259da850f34c.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-interval-coalescing-drop-points.py"
+        ],
+        "path": "private/verifiers/continuation-interval-coalescing-drop-points.py",
+        "sha256": "bc0ecf29fcf804f2d1798c16c79fa0f62460ac9b62cd14f0366da21c5a3ba733"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-interval-coalescing-clip-negative",
+      "repository": "pi-campaign/continuation-interval-coalescing-clip-negative",
+      "family": "interval-coalescing",
+      "revision": {
+        "content_sha256": "e080d91d9455a957bcc3acf83754eb3483b84b20fa28fb27bfa1b49e737529fc"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 9, \"start\": 4}, {\"end\": 4, \"start\": 2}, {\"end\": 12, \"start\": 15}, null, {\"end\": 13, \"start\": 12}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 136ddc381168.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-interval-coalescing-clip-negative.py"
+        ],
+        "path": "private/verifiers/continuation-interval-coalescing-clip-negative.py",
+        "sha256": "2582c1212d5ea0bfdbf580df5590e0d1ed92ead0b6524ef694cc204fe16b9692"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-interval-coalescing-multidefect-one-pass",
+      "repository": "pi-campaign/continuation-interval-coalescing-multidefect-one-pass",
+      "family": "interval-coalescing",
+      "revision": {
+        "content_sha256": "0bb5440b27ede4de8a48bfb9c48c4fbd450430b2b8e524297ca8c28f0289a903"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 13, \"start\": 10}, {\"end\": 3, \"start\": 1}, {\"end\": 5, \"start\": 3}, {\"end\": 20, \"start\": 20}]}. Preserve the function name and accept a mapping as its single argument. Task reference: bbc8211e402b. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-interval-coalescing-multidefect-one-pass.py"
+        ],
+        "path": "private/verifiers/continuation-interval-coalescing-multidefect-one-pass.py",
+        "sha256": "bc0ecf29fcf804f2d1798c16c79fa0f62460ac9b62cd14f0366da21c5a3ba733"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-page-merging-last-record-wins",
+      "repository": "pi-campaign/continuation-page-merging-last-record-wins",
+      "family": "page-merging",
+      "revision": {
+        "content_sha256": "4453168f6c75a8cf90558bf6ba271722b3fbaa5ed935e8a588bf86aa5328301c"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"a-2\", \"v\": 1}, {\"id\": \"b-2\", \"v\": 2}]}, {\"items\": [{\"id\": \"a-2\", \"v\": 9}, {\"id\": \"c-2\", \"v\": 3}]}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 8a082080c924.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-page-merging-last-record-wins.py"
+        ],
+        "path": "private/verifiers/continuation-page-merging-last-record-wins.py",
+        "sha256": "079ef82a0383a1998c3cc2552ae0685546252ab6bbc53d39c883949496594e20"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-page-merging-sorted-output",
+      "repository": "pi-campaign/continuation-page-merging-sorted-output",
+      "family": "page-merging",
+      "revision": {
+        "content_sha256": "4cae2d46e561a3e6b045a295a07ed2d6ccb6e84fedae58a91f8b146f2261ec80"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"x\", \"v\": 1}, {\"id\": \"x\", \"v\": 2}, {\"id\": \"y\", \"v\": 3}]}, {\"items\": [null, {\"id\": \"\", \"v\": 4}, {\"id\": \"z\", \"v\": 5}]}]}. Preserve the function name and accept a mapping as its single argument. Task reference: a082ed6d4807.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-page-merging-sorted-output.py"
+        ],
+        "path": "private/verifiers/continuation-page-merging-sorted-output.py",
+        "sha256": "7c6f688f3c6d79f3e760eee9dfa86a9f0955959e3ddd268d3bbd3da6c6054f82"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-page-merging-falsy-id-drop",
+      "repository": "pi-campaign/continuation-page-merging-falsy-id-drop",
+      "family": "page-merging",
+      "revision": {
+        "content_sha256": "dd0167565c9f0a6745d80b03b20182356ecb447237e88228b65b0b1f476589f9"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"x\", \"v\": 1}, {\"id\": \"x\", \"v\": 2}, {\"id\": \"y\", \"v\": 3}]}, {\"items\": [null, {\"id\": \"\", \"v\": 4}, {\"id\": \"z\", \"v\": 5}]}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 77602b4fcae4.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-page-merging-falsy-id-drop.py"
+        ],
+        "path": "private/verifiers/continuation-page-merging-falsy-id-drop.py",
+        "sha256": "7c6f688f3c6d79f3e760eee9dfa86a9f0955959e3ddd268d3bbd3da6c6054f82"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-page-merging-page-local-dedup",
+      "repository": "pi-campaign/continuation-page-merging-page-local-dedup",
+      "family": "page-merging",
+      "revision": {
+        "content_sha256": "15da0a2fb82a546920a2d107632e73b616e6fd89254e3aaea4f375b384b0321f"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"a-2\", \"v\": 1}, {\"id\": \"b-2\", \"v\": 2}]}, {\"items\": [{\"id\": \"a-2\", \"v\": 9}, {\"id\": \"c-2\", \"v\": 3}]}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 6a50bd48bcf1.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-page-merging-page-local-dedup.py"
+        ],
+        "path": "private/verifiers/continuation-page-merging-page-local-dedup.py",
+        "sha256": "079ef82a0383a1998c3cc2552ae0685546252ab6bbc53d39c883949496594e20"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-page-merging-multidefect-sort-last",
+      "repository": "pi-campaign/continuation-page-merging-multidefect-sort-last",
+      "family": "page-merging",
+      "revision": {
+        "content_sha256": "915f9f87e54020715ac232e27ae17d7de28db12b905d8d8041b857c70bb208ae"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"a-2\", \"v\": 1}, {\"id\": \"b-2\", \"v\": 2}]}, {\"items\": [{\"id\": \"a-2\", \"v\": 9}, {\"id\": \"c-2\", \"v\": 3}]}]}. Preserve the function name and accept a mapping as its single argument. Task reference: 9151706463fa. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-page-merging-multidefect-sort-last.py"
+        ],
+        "path": "private/verifiers/continuation-page-merging-multidefect-sort-last.py",
+        "sha256": "079ef82a0383a1998c3cc2552ae0685546252ab6bbc53d39c883949496594e20"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-retry-planning-uncapped-growth",
+      "repository": "pi-campaign/continuation-retry-planning-uncapped-growth",
+      "family": "retry-planning",
+      "revision": {
+        "content_sha256": "bc05236f87aaa529aa0f53ceef688f7156e078e06fc5028962c2195e2430911b"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 5, \"base_seconds\": 1.2, \"factor\": 2, \"max_seconds\": 5}. Preserve the function name and accept a mapping as its single argument. Task reference: 87abba528217.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-retry-planning-uncapped-growth.py"
+        ],
+        "path": "private/verifiers/continuation-retry-planning-uncapped-growth.py",
+        "sha256": "17b2968edd6cb0e7c6f27167fff7e690665185d47aeabffbdbd627b49ee06040"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-retry-planning-one-based-exponent",
+      "repository": "pi-campaign/continuation-retry-planning-one-based-exponent",
+      "family": "retry-planning",
+      "revision": {
+        "content_sha256": "0f5037cbbc28eb92a3824c5beb67b450cdf0d120e48e5a47ec6040426a0d474d"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 5, \"base_seconds\": 1.2, \"factor\": 2, \"max_seconds\": 5}. Preserve the function name and accept a mapping as its single argument. Task reference: e579e0641603.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-retry-planning-one-based-exponent.py"
+        ],
+        "path": "private/verifiers/continuation-retry-planning-one-based-exponent.py",
+        "sha256": "17b2968edd6cb0e7c6f27167fff7e690665185d47aeabffbdbd627b49ee06040"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-retry-planning-rounded-delays",
+      "repository": "pi-campaign/continuation-retry-planning-rounded-delays",
+      "family": "retry-planning",
+      "revision": {
+        "content_sha256": "88ed4c8bd5e70edfd974baa0972eb658ad7228b557102340513b3b0a062825e7"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 5, \"base_seconds\": 1.2, \"factor\": 2, \"max_seconds\": 5}. Preserve the function name and accept a mapping as its single argument. Task reference: 5703e4cf15fa.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-retry-planning-rounded-delays.py"
+        ],
+        "path": "private/verifiers/continuation-retry-planning-rounded-delays.py",
+        "sha256": "17b2968edd6cb0e7c6f27167fff7e690665185d47aeabffbdbd627b49ee06040"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-retry-planning-negative-attempts",
+      "repository": "pi-campaign/continuation-retry-planning-negative-attempts",
+      "family": "retry-planning",
+      "revision": {
+        "content_sha256": "ee38357c64a38a45f98c462d0ced355d6329baa9b0aad4af62de11c45f9573d5"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 0, \"base_seconds\": 3, \"factor\": 2, \"max_seconds\": 10}. Preserve the function name and accept a mapping as its single argument. Task reference: cbc9ba107e9d.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-retry-planning-negative-attempts.py"
+        ],
+        "path": "private/verifiers/continuation-retry-planning-negative-attempts.py",
+        "sha256": "46e3bc29fa12c5b80c7550dae2965e6d5f5f77f52052945d1745d395b7346297"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-retry-planning-multidefect-no-validation",
+      "repository": "pi-campaign/continuation-retry-planning-multidefect-no-validation",
+      "family": "retry-planning",
+      "revision": {
+        "content_sha256": "8419fadc048fe6c4ddc9432d40782c9eebdc9505e8a699e18af679dd92150d7f"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 5, \"base_seconds\": 1.2, \"factor\": 2, \"max_seconds\": 5}. Preserve the function name and accept a mapping as its single argument. Task reference: 7d6446ca60f9. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-retry-planning-multidefect-no-validation.py"
+        ],
+        "path": "private/verifiers/continuation-retry-planning-multidefect-no-validation.py",
+        "sha256": "17b2968edd6cb0e7c6f27167fff7e690665185d47aeabffbdbd627b49ee06040"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-dependency-ordering-reverse-edges",
+      "repository": "pi-campaign/continuation-dependency-ordering-reverse-edges",
+      "family": "dependency-ordering",
+      "revision": {
+        "content_sha256": "ac9188832fc1ad3e7e75b09d18eb2f2bda1d4e0bace96709a26df1a7aba5e9e1"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"build\": [\"lint\"], \"lint\": [], \"publish\": [\"test\"], \"test\": [\"build\"]}}. Preserve the function name and accept a mapping as its single argument. Task reference: d027a5be76bb.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-dependency-ordering-reverse-edges.py"
+        ],
+        "path": "private/verifiers/continuation-dependency-ordering-reverse-edges.py",
+        "sha256": "d819906a5cdcde273b1e59f5d4a757fe436013c1379b7667dd1db5c2b313481a"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-dependency-ordering-omit-external",
+      "repository": "pi-campaign/continuation-dependency-ordering-omit-external",
+      "family": "dependency-ordering",
+      "revision": {
+        "content_sha256": "11d17069525441f363fb0ca99026bf4244b9b451e4d970f6094978d8c5aa044f"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"a\": [\"b\"], \"b\": [\"a\"]}}. Preserve the function name and accept a mapping as its single argument. Task reference: 9f6e6faaa129.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-dependency-ordering-omit-external.py"
+        ],
+        "path": "private/verifiers/continuation-dependency-ordering-omit-external.py",
+        "sha256": "1a580f3d0e8a734120303d23eec177570be6e2e93760441ad73edc9edca59b24"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-dependency-ordering-input-order",
+      "repository": "pi-campaign/continuation-dependency-ordering-input-order",
+      "family": "dependency-ordering",
+      "revision": {
+        "content_sha256": "04befdbbc7e85188055c10d7ea186f117e32f804417e0159008b4aeefc3dd4ff"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"a\": [\"b\"], \"b\": [\"a\"]}}. Preserve the function name and accept a mapping as its single argument. Task reference: 459a85ac8901.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-dependency-ordering-input-order.py"
+        ],
+        "path": "private/verifiers/continuation-dependency-ordering-input-order.py",
+        "sha256": "1a580f3d0e8a734120303d23eec177570be6e2e93760441ad73edc9edca59b24"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-dependency-ordering-silent-cycle",
+      "repository": "pi-campaign/continuation-dependency-ordering-silent-cycle",
+      "family": "dependency-ordering",
+      "revision": {
+        "content_sha256": "4c2639972ae56934951152863426aff64cd530b64ec2642ec8d7943432edf006"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"a\": [\"b\"], \"b\": [\"a\"]}}. Preserve the function name and accept a mapping as its single argument. Task reference: b14457989b29.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-dependency-ordering-silent-cycle.py"
+        ],
+        "path": "private/verifiers/continuation-dependency-ordering-silent-cycle.py",
+        "sha256": "1a580f3d0e8a734120303d23eec177570be6e2e93760441ad73edc9edca59b24"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-dependency-ordering-multidefect-reverse-cycle",
+      "repository": "pi-campaign/continuation-dependency-ordering-multidefect-reverse-cycle",
+      "family": "dependency-ordering",
+      "revision": {
+        "content_sha256": "d26c490f75635bf26542282fdd01fba789ec22649e52bb6434b26c3193a49298"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"build\": [\"lint\"], \"lint\": [], \"publish\": [\"test\"], \"test\": [\"build\"]}}. Preserve the function name and accept a mapping as its single argument. Task reference: a67f82c8ce34. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-dependency-ordering-multidefect-reverse-cycle.py"
+        ],
+        "path": "private/verifiers/continuation-dependency-ordering-multidefect-reverse-cycle.py",
+        "sha256": "d819906a5cdcde273b1e59f5d4a757fe436013c1379b7667dd1db5c2b313481a"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-settings-precedence-environment-wins",
+      "repository": "pi-campaign/continuation-settings-precedence-environment-wins",
+      "family": "settings-precedence",
+      "revision": {
+        "content_sha256": "ad6b768bc9668d99008756e4a7a3803fda5bf9527b017f934bcd63694a8ffee3"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\" region \": \"north\"}, \"defaults\": {\"limit\": 10, \"region\": \"west\"}, \"environment\": {\"REGION\": \"east\", \"debug\": true}}. Preserve the function name and accept a mapping as its single argument. Task reference: f1ab3bcb79d9.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-settings-precedence-environment-wins.py"
+        ],
+        "path": "private/verifiers/continuation-settings-precedence-environment-wins.py",
+        "sha256": "b9144da0f072c8473f454fdf17e3b917fd3db591a834fd63597e84a1f9fa2c06"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-settings-precedence-case-sensitive",
+      "repository": "pi-campaign/continuation-settings-precedence-case-sensitive",
+      "family": "settings-precedence",
+      "revision": {
+        "content_sha256": "039838b1b88434bf46a33dfdaa82d14790eab5e555961f0bd9a978fadf7fe550"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\" region \": \"north\"}, \"defaults\": {\"limit\": 10, \"region\": \"west\"}, \"environment\": {\"REGION\": \"east\", \"debug\": true}}. Preserve the function name and accept a mapping as its single argument. Task reference: e2c6989883f6.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-settings-precedence-case-sensitive.py"
+        ],
+        "path": "private/verifiers/continuation-settings-precedence-case-sensitive.py",
+        "sha256": "b9144da0f072c8473f454fdf17e3b917fd3db591a834fd63597e84a1f9fa2c06"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-settings-precedence-skip-environment",
+      "repository": "pi-campaign/continuation-settings-precedence-skip-environment",
+      "family": "settings-precedence",
+      "revision": {
+        "content_sha256": "e853fce5328272303ce7be7fd3bbeea3c77f993fdea57e414b09446fbcad100a"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\" region \": \"north\"}, \"defaults\": {\"limit\": 10, \"region\": \"west\"}, \"environment\": {\"REGION\": \"east\", \"debug\": true}}. Preserve the function name and accept a mapping as its single argument. Task reference: d9aaac1ae157.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-settings-precedence-skip-environment.py"
+        ],
+        "path": "private/verifiers/continuation-settings-precedence-skip-environment.py",
+        "sha256": "b9144da0f072c8473f454fdf17e3b917fd3db591a834fd63597e84a1f9fa2c06"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-settings-precedence-retain-empty-key",
+      "repository": "pi-campaign/continuation-settings-precedence-retain-empty-key",
+      "family": "settings-precedence",
+      "revision": {
+        "content_sha256": "8575c2aca2a7df3672e286f5567133cf093c5f17aa7e672db0c36b1fc281728f"
+      },
+      "split": "train",
+      "difficulty": "bounded",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\"theme\": \"contrast\"}, \"defaults\": {\"theme\": \"light\"}, \"environment\": {\"  \": \"ignored\", \"THEME\": \"dark\"}}. Preserve the function name and accept a mapping as its single argument. Task reference: fb22f89d6726.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-settings-precedence-retain-empty-key.py"
+        ],
+        "path": "private/verifiers/continuation-settings-precedence-retain-empty-key.py",
+        "sha256": "dda10f7f91ebce2128246dc4017949278fde9f1e1efb7eae09d23bbe0dedd082"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    },
+    {
+      "task_id": "continuation-settings-precedence-multidefect-no-normalization",
+      "repository": "pi-campaign/continuation-settings-precedence-multidefect-no-normalization",
+      "family": "settings-precedence",
+      "revision": {
+        "content_sha256": "ca297f9fdd4673ec0de6337e34b68d35fd321799b3bed17f6c6cf34c525012f3"
+      },
+      "split": "train",
+      "difficulty": "long",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\" region \": \"north\"}, \"defaults\": {\"limit\": 10, \"region\": \"west\"}, \"environment\": {\"REGION\": \"east\", \"debug\": true}}. Preserve the function name and accept a mapping as its single argument. Task reference: 37cd6c44e0e7. Check interactions between boundary cases and preserve deterministic behavior.",
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": {
+        "argv": [
+          "python3",
+          "-m",
+          "unittest",
+          "test_public.py"
+        ]
+      },
+      "verifier": {
+        "argv": [
+          "python3",
+          "{check_dir}/continuation-settings-precedence-multidefect-no-normalization.py"
+        ],
+        "path": "private/verifiers/continuation-settings-precedence-multidefect-no-normalization.py",
+        "sha256": "b9144da0f072c8473f454fdf17e3b917fd3db591a834fd63597e84a1f9fa2c06"
+      },
+      "provenance": {
+        "source": "original-seeded-training-defect",
+        "authored_by": "Pi continuation corpus",
+        "created_at": "2026-11-26"
+      }
+    }
+  ],
+  "frozen_hash": "3a7928e8675596286d325f5d94459576a52c114c36040ce9615008bfed37ceee"
+}

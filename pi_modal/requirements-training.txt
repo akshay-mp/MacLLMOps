@@ -1,0 +1,13 @@
+# Pins from Hugging Face TRL v1.18.0's OpenEnv AsyncGRPO implementation.
+# The custom Pi resource-session factory only needs OpenEnv's core harness and
+# capture server; Harbor's separate environment package is deliberately omitted.
+trl[kernels]==1.18.0
+openenv==0.7.0
+uvicorn>=0.30,<1
+datasets>=4.4,<5
+peft>=0.18,<0.19
+safetensors>=0.6,<1
+transformers>=5.16.1,<5.21
+einops==0.8.2
+apache-tvm-ffi==0.1.11
+nvidia-cutlass-dsl==4.8.0

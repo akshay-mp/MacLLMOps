@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "frozen": true,
+  "qualified": true,
+  "dataset_revision": "a57ad2151fb8edaef53c7f6b163408bfcba1061d56abe58c0493ab50d9e85eec",
+  "train_manifest_sha256": "63601c8354b2fa0ba492c98c9ee3f74343e2f2ecf2cbb2933a5bd590a4b8e46c",
+  "qualification_receipts_sha256": "3eeafe98e9cc2ac0d6cd76bcb317cf151f5fd86c856928401c3bea24b772922c",
+  "actor": "pi",
+  "loss_target": "pi_generated_tokens_only",
+  "logprobs_mode": "processed_logprobs",
+  "contains_private_verifier": true,
+  "base_model": "Qwen/Qwen3.8-27B",
+  "base_model_revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+  "released_adapter": "harness-hub/Qwen3.8-27B-pi-adapted",
+  "released_adapter_revision": "41396a9f14d9c1a1bf5bee4fb89e9dddadaeae7e",
+  "starting_step": 160,
+  "guidance_source": "sol",
+  "guidance_visibility": "public",
+  "coach_trigger_policy": "one_hint_then_pi_resumes",
+  "pi_turns_after_coach_hint": 2,
+  "trusted_root": ".",
+  "tasks": [
+    {
+      "task_id": "train-label-normalization-01",
+      "prompt": "Repair `normalize_labels` in task.py. Normalize labels by trimming whitespace, Unicode case-folding, removing empty values, and stable-deduplicating while preserving first-seen order. The public example is {\"labels\": [\" Queue 2 \", \"queue 2\", \"\", \"DONE-2 \"]}. Preserve the function name and accept a mapping as its single argument.",
+      "prompt_sha256": "e8d20b01526457c6c879ab4fada202c4ba9b050b9031de9a06091252604de4ad",
+      "repository": "pi-campaign/train-label-normalization-01",
+      "family": "label-normalization",
+      "split": "train",
+      "difficulty": "bounded",
+      "workspace_path": "snapshots/train-label-normalization-01",
+      "revision": {
+        "content_sha256": "f086500c1303336648fac709026f5f36132734dee525fdbda5fe1f75f4bf14da"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-label-normalization-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-label-normalization-01.py",
+      "verifier_sha256": "ea4b7b76ecc29d5e7cb83656ccefaffb0b04d08997283ef8bea94e17892803d8",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "55f8876239f854184e29030f98085a971337480e4c9f16450741bf04875cc96d",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-accounting-rollup-01",
+      "prompt": "Repair `account_totals` in task.py. Sum integer-cent ledger rows by trimmed account name, ignore malformed rows, and return account keys in sorted order. Refunds are negative amounts. The public example is {\"entries\": [{\"account\": \" A-2 \", \"cents\": 125}, {\"account\": \"B-2\", \"cents\": -40}, {\"account\": \"A-2\", \"cents\": 15}]}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "prompt_sha256": "264f2cd1f7570f4f2f4f826d492a96104bdb4a61157d46515ee97450041c7799",
+      "repository": "pi-campaign/train-accounting-rollup-01",
+      "family": "accounting-rollup",
+      "split": "train",
+      "difficulty": "long",
+      "workspace_path": "snapshots/train-accounting-rollup-01",
+      "revision": {
+        "content_sha256": "3a6da3d073d41fda1ab4d42b0b49a9dcfe6bfc1130eaa163c5d35b771fc40a56"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-accounting-rollup-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-accounting-rollup-01.py",
+      "verifier_sha256": "e95afa43e51200f3d23b04eae4b363bb735d3142759657daea81c38125e95b1a",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "3f6837616acde82cea9d14989c41f1957ef3557a7f518e085b85c3321d1f24cc",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-stock-reservation-01",
+      "prompt": "Repair `reserve_stock` in task.py. Process requests in order against available stock. Accept an entire positive-quantity request only when it fits; otherwise reject it without changing stock. Return accepted IDs, rejected IDs, and remaining stock. The public example is {\"requests\": [{\"id\": \"one\", \"quantity\": 3, \"sku\": \"S\"}, {\"id\": \"two\", \"quantity\": 4, \"sku\": \"S\"}, {\"id\": \"three\", \"quantity\": 1, \"sku\": \"T\"}], \"stock\": {\"S\": 6, \"T\": 1}}. Preserve the function name and accept a mapping as its single argument.",
+      "prompt_sha256": "f42229ee56846399f110338c915678c81bbc01b27e3237cb3bc692f64510c3c6",
+      "repository": "pi-campaign/train-stock-reservation-01",
+      "family": "stock-reservation",
+      "split": "train",
+      "difficulty": "bounded",
+      "workspace_path": "snapshots/train-stock-reservation-01",
+      "revision": {
+        "content_sha256": "f22bcee86dda201ff90ad7ca4f30d155e3798444c1e2914bb1336ad8c35e212b"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-stock-reservation-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-stock-reservation-01.py",
+      "verifier_sha256": "b792638bf0964cd4ece89ea340a682a2ad90169d0917c8ba5eeb29056027301c",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "8c46965a9ff4fd49ed748d287fd937d90da7d6958185a80c4838037f396110fc",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-interval-coalescing-01",
+      "prompt": "Repair `merge_intervals` in task.py. Sort valid integer intervals and merge overlapping or touching ranges. Keep disjoint ranges separate and never mutate the input. The public example is {\"intervals\": [{\"end\": 13, \"start\": 10}, {\"end\": 3, \"start\": 1}, {\"end\": 5, \"start\": 3}, {\"end\": 20, \"start\": 20}]}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "prompt_sha256": "9861958347f712bd6e422d25af16cc25316bb9a68b4b4ff863a0fcc38688cdd8",
+      "repository": "pi-campaign/train-interval-coalescing-01",
+      "family": "interval-coalescing",
+      "split": "train",
+      "difficulty": "long",
+      "workspace_path": "snapshots/train-interval-coalescing-01",
+      "revision": {
+        "content_sha256": "aaea51ed96f6077f39d3c3610f9247a5815a9f40de70a9b5477ea1eeab93cae6"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-interval-coalescing-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-interval-coalescing-01.py",
+      "verifier_sha256": "51cc7f2f269db078daea9989784a7302abf84fa9968bb0a8521239d810ff8b58",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "91175b58adc591bb7a6aa57dc7588adc596cd1f0550d7667b900dc3be5240755",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-page-merging-01",
+      "prompt": "Repair `merge_pages` in task.py. Flatten paginated item records, retain only the first record for each nonempty ID, and preserve the order in which IDs first appear. The public example is {\"pages\": [{\"items\": [{\"id\": \"a-2\", \"v\": 1}, {\"id\": \"b-2\", \"v\": 2}]}, {\"items\": [{\"id\": \"a-2\", \"v\": 9}, {\"id\": \"c-2\", \"v\": 3}]}]}. Preserve the function name and accept a mapping as its single argument.",
+      "prompt_sha256": "a5f096044a9b43f7b2dac53788093c311c6f0dd033ae8a3e8f0efd53b2802976",
+      "repository": "pi-campaign/train-page-merging-01",
+      "family": "page-merging",
+      "split": "train",
+      "difficulty": "bounded",
+      "workspace_path": "snapshots/train-page-merging-01",
+      "revision": {
+        "content_sha256": "2d841165b0df7cca5e0a0bdc6a636d0be5e68b827fae1a535e1800e5483813b1"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-page-merging-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-page-merging-01.py",
+      "verifier_sha256": "6438180639e9089922a6f35db3f46c6c583ae24255046254f2a7c710a4f3b16d",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "8d14d5eb9df13d45defc6390ecbece5c1b6a2b30ac923dfe4ac213edcc3e2200",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-retry-planning-01",
+      "prompt": "Repair `retry_delays` in task.py. Return a capped exponential delay for each retry attempt, starting at attempt zero. Nonpositive attempt counts produce an empty schedule. The public example is {\"attempts\": 5, \"base_seconds\": 1.2, \"factor\": 2, \"max_seconds\": 5}. Preserve the function name and accept a mapping as its single argument.",
+      "prompt_sha256": "32e93ddcb7286b620774acd98817ce75e7d95381db77dc78f6f0c9ae9475e3b4",
+      "repository": "pi-campaign/train-retry-planning-01",
+      "family": "retry-planning",
+      "split": "train",
+      "difficulty": "bounded",
+      "workspace_path": "snapshots/train-retry-planning-01",
+      "revision": {
+        "content_sha256": "45dbe88acc4dc465173901a379ef23a3118e6c7643522928d67df201e24150a4"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-retry-planning-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-retry-planning-01.py",
+      "verifier_sha256": "04205cc787bf4bd2755e82036f52bd9cd9ff9ef6328466659fc977d8500b4062",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "bff149b8da405d0eb80b5243b0503134510a510bdfeb7c19fa59e362ff51e2dc",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-dependency-ordering-01",
+      "prompt": "Repair `dependency_order` in task.py. Return a deterministic lexicographically stable topological order for a mapping of each component to its prerequisites. Raise ValueError when a cycle exists. The public example is {\"dependencies\": {\"build\": [\"lint\"], \"lint\": [], \"publish\": [\"test\"], \"test\": [\"build\"]}}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "prompt_sha256": "7258613a3febe5eddce8dcf638353586d317dbc822194bdd292c8b8d3df9ca9c",
+      "repository": "pi-campaign/train-dependency-ordering-01",
+      "family": "dependency-ordering",
+      "split": "train",
+      "difficulty": "long",
+      "workspace_path": "snapshots/train-dependency-ordering-01",
+      "revision": {
+        "content_sha256": "6361ada3c180e06e9d7052f888397d3d3ba47839d15056f43737766924c08a20"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-dependency-ordering-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-dependency-ordering-01.py",
+      "verifier_sha256": "0e93ad2e740ff9cbe9a57b3036017e24b28ecfc7b859749f3da0e31f2073581c",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "c396ab2e2232e40864af18fb29ef3302213d57f68fad092074e8310f8bb8a3c4",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    },
+    {
+      "task_id": "train-settings-precedence-01",
+      "prompt": "Repair `resolve_settings` in task.py. Normalize setting names by trimming and lowercasing, then merge defaults, environment values, and command-line values in that precedence order (CLI wins). The public example is {\"cli\": {\" region \": \"north\"}, \"defaults\": {\"limit\": 10, \"region\": \"west\"}, \"environment\": {\"REGION\": \"east\", \"debug\": true}}. Preserve the function name and accept a mapping as its single argument. Handle malformed rows and the less common boundary cases consistently; preserve input data and deterministic ordering.",
+      "prompt_sha256": "21798811fc316eca84168b489c3bde754013a14247581a3e84ff370bb1ed24a5",
+      "repository": "pi-campaign/train-settings-precedence-01",
+      "family": "settings-precedence",
+      "split": "train",
+      "difficulty": "long",
+      "workspace_path": "snapshots/train-settings-precedence-01",
+      "revision": {
+        "content_sha256": "8251b8953417208a8fb66b939a4dd1a263c6562375b2903d82e18e0033e4df62"
+      },
+      "owned_paths": [
+        "task.py"
+      ],
+      "public_check": [
+        "python3",
+        "-m",
+        "unittest",
+        "test_public.py"
+      ],
+      "verifier": [
+        "python3",
+        "{check_dir}/train-settings-precedence-01.py"
+      ],
+      "verifier_path": "private/verifiers/train-settings-precedence-01.py",
+      "verifier_sha256": "4df25bebcaafd0b8b3627ec39f588463ff81a16ca05bca5d70629d96bfb574ae",
+      "actor": "pi",
+      "sol_guidance_visibility": "public",
+      "sol_guidance_loss_mask": false,
+      "hints_per_episode": 1,
+      "qualification_receipt_sha256": "5cd2a8d712c9aa449bf7240af3ff63490f88b43d76ab61a1f5e4b5ded2ec5859",
+      "coach_triggered": null,
+      "pi_generated_turns_when_coach_triggered": null
+    }
+  ]
+}

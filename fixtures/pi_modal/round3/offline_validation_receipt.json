@@ -1,0 +1,29 @@
+{
+  "actor_snapshot_file_allowlist": [
+    "task.py",
+    "test_public.py"
+  ],
+  "all_24_qualification_controls_pass": true,
+  "all_ids_order_coverage_preserved": true,
+  "all_trusted_verifiers_include_public_anchor": true,
+  "cloud_calls": 0,
+  "dataset_revision": "2f4133dcc9f1839d6026075c09a2f8c425f878931584b1fcab600bc1f4511ca0",
+  "dev_manifest_sha256": "3f23f7759d290f3d5a370486e37a51c3b9adb4e2f69439362411f6ae00583363",
+  "family_count": 8,
+  "file_count": 313,
+  "final_manifest_sha256": "b58d63e30359769e55215996977ddf0595934f52e70131f3ed014046ec32acd5",
+  "forged_exception_return_controls_rejected": 10,
+  "initial_count": 16,
+  "initial_ids_order_preserved": true,
+  "initial_prefix_task_rows_byte_equivalent": false,
+  "manifest_sha256": "b8cd5dbc6b19436e21a1415e756c5b97835b289fbd98cfcdcd3244abcaf8823d",
+  "preinference_revision": "preinference-audit-v2",
+  "prior_hidden_only_regression_rejected": true,
+  "private_sources_local_only": true,
+  "qualification_receipts_sha256": "7c167e5fa090c531d1ebf0bd8bb9ed67457893c032c520fe44cbb2731ec1c7b1",
+  "reserve_count": 8,
+  "task_count": 24,
+  "tree_inventory_sha256": "69bb7470075937b22fec0988134b725f63cc72fcf6e1a96cada7b8fbf842312b",
+  "two_independent_builds_byte_identical": true,
+  "version": 2
+}

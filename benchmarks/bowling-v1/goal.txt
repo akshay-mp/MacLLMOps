@@ -1,0 +1,11 @@
+Build `bowling.py` as a dependency-free Python JSONL CLI. Run it with `python3 bowling.py`. Read one JSON object per line and write one JSON response per line in order. Continue after malformed JSON or invalid requests.
+
+Each valid request has exactly `{"op":"score","rolls":[...]}`. Rolls are integers from 0 through 10. Booleans are invalid. Input may end at any legal point in a game, including partway through a frame. Reject rolls that violate ten-pin frame rules or continue after the game ends.
+
+Frames 1 through 9 end after a strike, or after two rolls when the first roll is below 10. The second roll cannot knock down more pins than remain. A strike scores 10 plus the next two rolls. A spare scores 10 plus the next roll. An open frame scores the sum of its two rolls.
+
+Frame 10 allows two rolls when open. A spare earns one bonus roll from a fresh rack. A strike earns two bonus rolls. The first bonus roll uses a fresh rack. The second bonus roll uses the remaining pins from that rack unless the first bonus roll was a strike, which resets the rack. Do not accept extra rolls after the game is complete.
+
+For a valid prefix, return exactly `{"ok":true,"frames":[...],"total":N}`. `frames` always has ten entries in frame order. Each entry has exactly `frame` (1 through 10) and `score`. A frame score is an integer when it is settled and `null` otherwise. Strike and spare scores remain `null` until all required bonus rolls are present. `total` is the sum of settled frame scores only.
+
+Malformed JSON, invalid fields, and illegal rolls return exactly `{"ok":false,"error":"invalid_request"}` for that line. Continue processing later lines. Write no non-JSON text to standard output.

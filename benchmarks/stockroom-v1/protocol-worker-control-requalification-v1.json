@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "control": "worker-capacity-requalification",
+  "scope": "separate diagnostic control; excluded from normal trial score",
+  "task_equivalence": {
+    "public_prompt_source": "goal.txt",
+    "prompt_text": "Use the exact goal stored by the failed normal run, after verifying it matches the public prompt text.",
+    "role": "worker",
+    "owned_paths": ["stockroom.py"],
+    "capsule": "fresh empty capsule",
+    "task_sessions": 1,
+    "task_retries": 0,
+    "task_step_limit": 10,
+    "task_timeout_seconds": 600,
+    "tests_supplied": false,
+    "grader_used": false
+  },
+  "admission": {
+    "bundle": "controller._model_bundle with refreshed calibration",
+    "lock": "controller.exclusive_runtime using the same state directory",
+    "gate": "Reuse the normal run's saved gate only if its profile fingerprint and budgets exactly match; otherwise call production verify_coding_capacity(controller._call(runtime, ...), profile, ...) and require effective_worker_count >= 1.",
+    "worker_limit": "Use min(current calibrated max_slots, verified effective_worker_count). Refuse the task session if admission is missing, failed, or unverified."
+  },
+  "observed_status_before_requalification": {
+    "inkling_task_receipts_seen": false,
+    "inkling_task_results_seen": false,
+    "qwen_control": "running independently"
+  }
+}
