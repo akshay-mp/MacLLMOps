@@ -1064,5 +1064,286 @@ class ConnectorsTests(unittest.TestCase):
             self.assertTrue(any("ojasrun/everyday input" in d for d in drift))
 
 
+    # --- Phase 2: conditional honest vision alias ---
+
+    def _vision_opencode_descriptor(self, root: Path, **overrides):
+        desc = {
+            "active_model": "Qwen3-Coder-30B",
+            "engine_kind": "omlx",
+            "openai_base_url": "http://127.0.0.1:8765/v1",
+            "context_limit": 49152,
+            "output_limit": 12288,
+            "is_vlm": False,
+            "vision_enabled": False,
+            "supports_tools": True,
+            "registered_models": [],
+        }
+        desc.update(overrides)
+        return desc
+
+    def test_opencode_vision_alias_registers_only_when_available(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+
+            sidecar_desc = self._vision_opencode_descriptor(
+                root, vision_available=True, vision_backend="sidecar", vision_alias="ojasrun/vision"
+            )
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: sidecar_desc,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            reg._sync_opencode_from_descriptor(sidecar_desc)
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            vision = models["vision"]
+            self.assertEqual(vision["id"], "ojasrun/vision")
+            self.assertEqual(vision["name"], "OjasRun Vision (Qwen3-Coder-30B · sidecar)")
+            self.assertEqual(vision["modalities"], {"input": ["text", "image"], "output": ["text"]})
+            self.assertEqual(vision["limit"], {"context": 49152, "output": 12288})
+            self.assertTrue(vision["tool_call"])
+            # Primary is text-only, so active/everyday remain honest about their modality.
+            self.assertEqual(models["active"]["modalities"]["input"], ["text"])
+            self.assertEqual(reg._inspect_opencode_drift(sidecar_desc), ("synced", []))
+            self.assertNotIn("ojasrun/vision", {m["id"] for m in reg._opencode_available_models()})
+
+            snapshot = json.loads(oc_path.read_text(encoding="utf-8"))
+            for mutate, needle in (
+                (lambda cfg: cfg["provider"]["ojasrun-local"]["models"].pop("vision"), "Missing alias 'vision'"),
+                (
+                    lambda cfg: cfg["provider"]["ojasrun-local"]["models"]["vision"]["modalities"].update(input=["text"]),
+                    "vision modalities.input",
+                ),
+                (
+                    lambda cfg: cfg["provider"]["ojasrun-local"]["models"]["vision"]["limit"].update(context=1),
+                    "vision context limit",
+                ),
+                (
+                    lambda cfg: cfg["provider"]["ojasrun-local"]["models"]["vision"]["limit"].update(output=1),
+                    "vision output limit",
+                ),
+            ):
+                mutated = json.loads(json.dumps(snapshot))
+                mutate(mutated)
+                oc_path.write_text(json.dumps(mutated), encoding="utf-8")
+                state, drift = reg._inspect_opencode_drift(sidecar_desc)
+                self.assertEqual(state, "drifted")
+                self.assertTrue(any(needle in d for d in drift), drift)
+
+            # vision_available=False removes a stale managed vision alias and flags it as drift.
+            unavailable_desc = self._vision_opencode_descriptor(
+                root, vision_available=False, vision_backend=None
+            )
+            oc_path.write_text(json.dumps(snapshot), encoding="utf-8")
+            state, drift = reg._inspect_opencode_drift(unavailable_desc)
+            self.assertEqual(state, "drifted")
+            self.assertEqual(drift, ["Stale alias 'vision' present while vision backend is unavailable."])
+            reg._sync_opencode_from_descriptor(unavailable_desc)
+            cleaned = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            self.assertNotIn("vision", cleaned)
+            self.assertNotIn("ojasrun/vision", {e.get("id") for e in cleaned.values() if isinstance(e, dict)})
+            self.assertEqual(reg._inspect_opencode_drift(unavailable_desc), ("synced", []))
+
+            # Older descriptor fallback: is_vlm + vision_enabled registers the vision alias.
+            fallback_desc = self._vision_opencode_descriptor(
+                root, is_vlm=True, vision_enabled=True
+            )
+            reg._sync_opencode_from_descriptor(fallback_desc)
+            fallback_models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            self.assertEqual(fallback_models["vision"]["id"], "ojasrun/vision")
+            self.assertEqual(fallback_models["vision"]["name"], "OjasRun Vision (Qwen3-Coder-30B · primary)")
+            self.assertEqual(fallback_models["vision"]["modalities"]["input"], ["text", "image"])
+            self.assertEqual(reg._inspect_opencode_drift(fallback_desc), ("synced", []))
+
+    def test_vision_is_managed_alias_and_cannot_collide_with_user_model(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            oc_path.write_text(json.dumps({
+                "provider": {
+                    "ojasrun-local": {
+                        "models": {
+                            "active": {"id": "ojasrun/active"},
+                            "vision": {"id": "ojasrun/vision"},
+                            "shadow-vision": {"id": "ojasrun/vision"},
+                            "user-model": {"id": "User-1", "name": "User Model"},
+                        }
+                    }
+                }
+            }), encoding="utf-8")
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            available = reg._opencode_available_models()
+            self.assertEqual([m["id"] for m in available], ["User-1"])
+            registered = [
+                {"model_id": "ojasrun/vision", "verified": True},
+                {"model_id": "User-1", "verified": True},
+            ]
+            sync_ids = [
+                r["model_id"]
+                for r in reg._registered_models_for_sync({"registered_models": registered})
+            ]
+            self.assertEqual(sync_ids, ["User-1"])
+
+            descriptor = self._vision_opencode_descriptor(
+                root,
+                vision_available=True,
+                vision_backend="sidecar",
+                active_model="User-1",
+                registered_models=[
+                    {"model_id": "User-2", "slug": "vision", "verified": True},
+                    {"model_id": "User-1", "verified": True},
+                ],
+            )
+            reg._sync_opencode_from_descriptor(descriptor)
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            self.assertEqual(models["vision"]["id"], "ojasrun/vision")
+            self.assertEqual(models["vision"]["modalities"]["input"], ["text", "image"])
+            user2_slugs = [key for key, entry in models.items() if entry.get("id") == "User-2"]
+            self.assertEqual(len(user2_slugs), 1)
+            self.assertNotEqual(user2_slugs[0], "vision")
+
+    def test_pi_vision_alias_conditional_registration_and_drift(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            descriptor = {
+                "active_model": "Qwen3-Coder-30B",
+                "engine_kind": "omlx",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 49152,
+                "output_limit": 12288,
+                "is_vlm": False,
+                "vision_enabled": False,
+                "vision_available": True,
+                "vision_backend": "sidecar",
+                "supports_tools": True,
+                "verified": True,
+                "registered_models": [],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=state,
+                provider_descriptor_provider=lambda: descriptor,
+            )
+
+            def _run_connect(desc):
+                with patch("harness.connectors._find_executable", return_value=Path("/usr/bin/true")), \
+                     patch("harness.connectors._loopback_get_json", return_value=(200, {"data": [{"id": "Qwen3-Coder-30B"}]}, None)), \
+                     patch("harness.connectors.subprocess.Popen", side_effect=OSError("skip rpc in unit test")):
+                    return reg._connect_pi({"descriptor": desc})
+
+            _run_connect(descriptor)
+            isolated = state / "connectors" / "pi" / "agent-dir"
+            models_path = isolated / "models.json"
+            cfg = json.loads(models_path.read_text(encoding="utf-8"))
+            by_id = {m["id"]: m for m in cfg["providers"]["mac_harness_local"]["models"]}
+            vision = by_id["ojasrun/vision"]
+            self.assertEqual(vision["name"], "OjasRun Vision (Qwen3-Coder-30B · sidecar)")
+            self.assertEqual(vision["input"], ["text", "image"])
+            self.assertEqual(vision["contextWindow"], 49152)
+            self.assertEqual(vision["maxTokens"], 12288)
+            self.assertEqual(by_id["ojasrun/active"]["input"], ["text"])
+            self.assertEqual(reg._inspect_pi_drift(descriptor, isolated), ("synced", []))
+            available_ids = {m["id"] for m in reg._pi_available_models()}
+            self.assertNotIn("ojasrun/vision", available_ids)
+
+            for mutate, needle in (
+                (
+                    lambda c: c["providers"]["mac_harness_local"]["models"].pop(
+                        next(i for i, m in enumerate(c["providers"]["mac_harness_local"]["models"]) if m.get("id") == "ojasrun/vision")
+                    ),
+                    "Missing Pi alias 'ojasrun/vision'",
+                ),
+                (
+                    lambda c: next(
+                        m for m in c["providers"]["mac_harness_local"]["models"] if m.get("id") == "ojasrun/vision"
+                    ).update(input=["text"]),
+                    "ojasrun/vision input",
+                ),
+                (
+                    lambda c: next(
+                        m for m in c["providers"]["mac_harness_local"]["models"] if m.get("id") == "ojasrun/vision"
+                    ).update(contextWindow=1),
+                    "ojasrun/vision contextWindow",
+                ),
+                (
+                    lambda c: next(
+                        m for m in c["providers"]["mac_harness_local"]["models"] if m.get("id") == "ojasrun/vision"
+                    ).update(maxTokens=1),
+                    "ojasrun/vision maxTokens",
+                ),
+            ):
+                mutated = json.loads(json.dumps(cfg))
+                mutate(mutated)
+                models_path.write_text(json.dumps(mutated), encoding="utf-8")
+                drift_state, drift = reg._inspect_pi_drift(descriptor, isolated)
+                self.assertEqual(drift_state, "drifted")
+                self.assertTrue(any(needle in d for d in drift), drift)
+
+            # vision unavailable: stale managed alias is drift and removed on sync.
+            unavailable_desc = {**descriptor, "vision_available": False, "vision_backend": None}
+            models_path.write_text(json.dumps(cfg), encoding="utf-8")
+            drift_state, drift = reg._inspect_pi_drift(unavailable_desc, isolated)
+            self.assertEqual(drift_state, "drifted")
+            self.assertEqual(
+                drift, ["Stale alias 'ojasrun/vision' present while vision backend is unavailable."]
+            )
+            _run_connect(unavailable_desc)
+            cleaned = json.loads(models_path.read_text(encoding="utf-8"))
+            self.assertNotIn(
+                "ojasrun/vision",
+                {m.get("id") for m in cleaned["providers"]["mac_harness_local"]["models"]},
+            )
+            self.assertEqual(reg._inspect_pi_drift(unavailable_desc, isolated), ("synced", []))
+
+            # Older descriptor fallback: is_vlm + vision_enabled registers vision.
+            fallback_desc = {
+                **descriptor,
+                "is_vlm": True,
+                "vision_enabled": True,
+            }
+            fallback_desc.pop("vision_available", None)
+            fallback_desc.pop("vision_backend", None)
+            _run_connect(fallback_desc)
+            rebuilt = json.loads(models_path.read_text(encoding="utf-8"))
+            by_id = {m["id"]: m for m in rebuilt["providers"]["mac_harness_local"]["models"]}
+            self.assertEqual(by_id["ojasrun/vision"]["input"], ["text", "image"])
+            self.assertEqual(by_id["ojasrun/vision"]["name"], "OjasRun Vision (Qwen3-Coder-30B · primary)")
+            self.assertEqual(reg._inspect_pi_drift(fallback_desc, isolated), ("synced", []))
+
+    def test_openbot_recognizes_vision_alias_as_read_only_valid_reference(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "openbot.db"
+            conn = sqlite3.connect(str(db_path))
+            conn.execute("CREATE TABLE projection_agents (agent_id TEXT, model TEXT, agent_json TEXT)")
+            conn.execute(
+                "INSERT INTO projection_agents VALUES (?, ?, ?)",
+                ("a1", "ojasrun-local/vision", json.dumps({"name": "Vision Agent"})),
+            )
+            conn.commit()
+            conn.close()
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                openbot_db_path=db_path,
+            )
+            self.assertEqual(
+                reg._inspect_openbot_drift({"active_model": "Qwen3-Coder-30B"}),
+                ("synced", []),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

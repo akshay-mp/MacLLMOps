@@ -202,6 +202,31 @@ def _model_slug_for(rec: dict[str, Any]) -> str:
     return re.sub(r"[^a-z0-9.]+", "-", str(rec.get("model_id") or "").lower()).strip("-")
 
 
+def _vision_available(descriptor: dict[str, Any] | None) -> bool:
+    """Whether OjasRun can actually accept image input right now.
+
+    Prefer the explicit ``vision_available`` flag when the descriptor provides it;
+    older OjasRun descriptors fall back strictly to primary-model VLM capability.
+    Never advertise vision speculatively.
+    """
+    if not isinstance(descriptor, dict):
+        return False
+    flag = descriptor.get("vision_available")
+    if isinstance(flag, bool):
+        return flag
+    return bool(descriptor.get("is_vlm") and descriptor.get("vision_enabled"))
+
+
+def _vision_label(descriptor: dict[str, Any] | None) -> str:
+    desc = descriptor if isinstance(descriptor, dict) else {}
+    backend = str(desc.get("vision_backend") or "").strip()
+    if backend:
+        return backend
+    if desc.get("is_vlm") and desc.get("vision_enabled"):
+        return "primary"
+    return "sidecar"
+
+
 OPENCODE_CONFIG_PATH = Path.home() / ".config" / "opencode" / "opencode.jsonc"
 OPENBOT_DB_PATH = OPENBOT_SUPPORT / "openbot.db"
 
@@ -402,7 +427,7 @@ class ConnectorRegistry:
         if expected_url and opts.get("baseURL") != expected_url:
             drift.append(f"baseURL is {opts.get('baseURL')!r} (expected {expected_url!r}).")
         models = prov.get("models") if isinstance(prov.get("models"), dict) else {}
-        managed_alias_keys = {"active", "local-only", "auto", "everyday"}
+        managed_alias_keys = {"active", "local-only", "auto", "everyday", "vision"}
         active_model = str(descriptor.get("active_model") or "")
 
         def _expected_input(record: dict[str, Any]) -> list[str]:
@@ -453,6 +478,33 @@ class ConnectorRegistry:
             exp_tools = bool(descriptor.get("supports_tools", True))
             if bool(everyday.get("tool_call", False)) != exp_tools:
                 drift.append("everyday tool_call capability does not match the verified descriptor.")
+        vision = models.get("vision")
+        stale_vision = [
+            key
+            for key, entry in models.items()
+            if key != "vision"
+            and isinstance(entry, dict)
+            and str(entry.get("id") or "") == "ojasrun/vision"
+        ]
+        if _vision_available(descriptor):
+            if not isinstance(vision, dict) or vision.get("id") != "ojasrun/vision":
+                drift.append("Missing alias 'vision' -> 'ojasrun/vision'.")
+            else:
+                exp_ctx = int(descriptor.get("context_limit") or 65536)
+                got_ctx = (vision.get("limit") or {}).get("context")
+                if got_ctx != exp_ctx:
+                    drift.append(f"vision context limit is {got_ctx} (expected {exp_ctx}).")
+                exp_out = int(descriptor.get("output_limit") or 16384)
+                got_out = (vision.get("limit") or {}).get("output")
+                if got_out != exp_out:
+                    drift.append(f"vision output limit is {got_out} (expected {exp_out}).")
+                got_input = (vision.get("modalities") or {}).get("input")
+                if got_input != ["text", "image"]:
+                    drift.append(
+                        f"vision modalities.input is {got_input} (expected ['text', 'image'])."
+                    )
+        elif isinstance(vision, dict) or stale_vision:
+            drift.append("Stale alias 'vision' present while vision backend is unavailable.")
         for key, entry in models.items():
             if isinstance(entry, dict):
                 eid = str(entry.get("id") or "")
@@ -512,7 +564,7 @@ class ConnectorRegistry:
                 not mid
                 or _COMMIT_HASH_RE.fullmatch(mid)
                 or mid in seen_ids
-                or mid in {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday"}
+                or mid in {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday", "ojasrun/vision"}
             ):
                 continue
             mpath = str(rec.get("model_path") or "")
@@ -538,8 +590,8 @@ class ConnectorRegistry:
         models = prov.get("models")
         if not isinstance(models, dict):
             return []
-        managed_alias_keys = {"active", "local-only", "auto", "everyday"}
-        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday"}
+        managed_alias_keys = {"active", "local-only", "auto", "everyday", "vision"}
+        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday", "ojasrun/vision"}
         out: list[dict[str, Any]] = []
         for key, entry in models.items():
             if key in managed_alias_keys or not isinstance(entry, dict):
@@ -576,7 +628,7 @@ class ConnectorRegistry:
         if not isinstance(models, list):
             return []
         out: list[dict[str, Any]] = []
-        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday"}
+        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday", "ojasrun/vision"}
         for entry in models:
             if not isinstance(entry, dict):
                 continue
@@ -666,6 +718,24 @@ class ConnectorRegistry:
             drift.append("Missing Pi alias 'ojasrun/everyday'.")
         else:
             _verify_entry("ojasrun/everyday", everyday_entry, descriptor, fallback_ctx, fallback_out)
+        vision_entry = entries.get("ojasrun/vision")
+        if _vision_available(descriptor):
+            if vision_entry is None:
+                drift.append("Missing Pi alias 'ojasrun/vision'.")
+            else:
+                got_ctx = int(vision_entry.get("contextWindow") or 0)
+                if got_ctx != fallback_ctx:
+                    drift.append(f"ojasrun/vision contextWindow is {got_ctx} (expected {fallback_ctx}).")
+                got_out = int(vision_entry.get("maxTokens") or 0)
+                if got_out != fallback_out:
+                    drift.append(f"ojasrun/vision maxTokens is {got_out} (expected {fallback_out}).")
+                got_input = vision_entry.get("input")
+                if got_input != ["text", "image"]:
+                    drift.append(
+                        f"ojasrun/vision input is {got_input} (expected ['text', 'image'])."
+                    )
+        elif vision_entry is not None:
+            drift.append("Stale alias 'ojasrun/vision' present while vision backend is unavailable.")
         if active_model and active_verified and active_model not in entries:
             drift.append(f"Active model '{active_model}' not listed in Pi models.json.")
         for rec in verified_records:
@@ -876,7 +946,7 @@ class ConnectorRegistry:
 
         # Keep existing valid non-hash entries; prune only stale commit-hash keys.
         models: dict[str, Any] = {}
-        managed_alias_keys = {"active", "local-only", "auto", "everyday"}
+        managed_alias_keys = {"active", "local-only", "auto", "everyday", "vision"}
         seen_existing_ids: set[str] = set()
         for key, entry in existing_models.items():
             if not isinstance(entry, dict):
@@ -884,7 +954,7 @@ class ConnectorRegistry:
             eid = str(entry.get("id") or "")
             if _COMMIT_HASH_RE.fullmatch(str(key)) or _COMMIT_HASH_RE.fullmatch(eid):
                 continue
-            if key in managed_alias_keys:
+            if key in managed_alias_keys or eid == "ojasrun/vision":
                 continue
             if eid and eid in seen_existing_ids:
                 # Avoid duplicate individual identities; keep the first user entry intact.
@@ -1027,6 +1097,18 @@ class ConnectorRegistry:
                 "limit": {"context": ctx_limit, "output": out_limit},
             },
         )
+        if _vision_available(descriptor):
+            vision_label = _vision_label(descriptor)
+            _alias(
+                "vision",
+                {
+                    "id": "ojasrun/vision",
+                    "name": f"OjasRun Vision ({active_model} · {vision_label})",
+                    "tool_call": bool(descriptor.get("supports_tools", True)),
+                    "modalities": {"input": ["text", "image"], "output": ["text"]},
+                    "limit": {"context": ctx_limit, "output": out_limit},
+                },
+            )
 
         provider_entry = dict(existing_provider)
         provider_entry["name"] = existing_provider.get("name") or (
@@ -1077,6 +1159,7 @@ class ConnectorRegistry:
             "ojasrun-local/active",
             "ojasrun-local/everyday",
             "ojasrun-local/local-only",
+            "ojasrun-local/vision",
             f"ojasrun-local/{active_slug}",
             active_model,
         }
@@ -1973,6 +2056,18 @@ class ConnectorRegistry:
         explicit_model = "model" in options and bool(str(options.get("model") or "").strip())
         _add_desired(_model_entry("ojasrun/active", f"OjasRun Active ({model_id})", desc or {}, ctx_win, max_out, active_input))
         _add_desired(_model_entry("ojasrun/everyday", f"OjasRun Everyday ({model_id})", desc or {}, ctx_win, max_out, active_input))
+        vision_available = _vision_available(desc)
+        if vision_available:
+            vision_label = _vision_label(desc)
+            _add_desired({
+                "id": "ojasrun/vision",
+                "name": f"OjasRun Vision ({model_id} · {vision_label})",
+                "reasoning": False,
+                "input": ["text", "image"],
+                "contextWindow": ctx_win,
+                "maxTokens": max_out,
+                "tool_call": bool((desc or {}).get("supports_tools", True)),
+            })
         if model_id != "ojasrun/active" and (active_verified or explicit_model):
             _add_desired(_model_entry(model_id, model_id, desc or {}, ctx_win, max_out, active_input))
         for rec in reg_models:
@@ -2006,6 +2101,9 @@ class ConnectorRegistry:
                 continue
             eid = str(entry.get("id") or "")
             if eid and eid in placed:
+                continue
+            if eid == "ojasrun/vision" and not vision_available:
+                # Remove stale managed vision alias when no vision backend is active.
                 continue
             target = desired_by_id.get(eid) if eid else None
             if target is not None:

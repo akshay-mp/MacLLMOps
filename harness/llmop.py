@@ -279,6 +279,75 @@ def _extract_engine_state(runtime: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _metrics_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)):
+        return int(value)
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _metrics_optional_number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    return None
+
+
+def normalize_engine_metrics(payload: Any, *, available: bool = True) -> dict[str, Any]:
+    """Normalize OjasRun ``/api/v1/metrics`` everyday telemetry without fabricating values."""
+    ok = bool(available and isinstance(payload, dict))
+    data = payload if isinstance(payload, dict) else {}
+    compaction_raw = data.get("compaction") if isinstance(data.get("compaction"), dict) else {}
+    memory_raw = data.get("memory") if isinstance(data.get("memory"), dict) else {}
+    switch_raw = data.get("switch_metrics") if isinstance(data.get("switch_metrics"), dict) else {}
+    traces_raw = data.get("traces") if isinstance(data.get("traces"), dict) else {}
+    loop_raw = data.get("loop_guard")
+    if isinstance(loop_raw, dict):
+        loops_detected = _metrics_int(loop_raw.get("total_loops_detected"), 0)
+    elif isinstance(loop_raw, (int, float)) and not isinstance(loop_raw, bool):
+        loops_detected = int(loop_raw)
+    else:
+        loops_detected = _metrics_int(data.get("total_loops_detected"), 0)
+    cached_tokens = traces_raw.get("backend_cached_tokens")
+    if cached_tokens is None:
+        cached_tokens = traces_raw.get("backend_cached_tokens_total")
+    hit_ratio = traces_raw.get("backend_cache_hit_ratio")
+    if hit_ratio is None:
+        hit_ratio = traces_raw.get("backend_cache_hit_rate")
+    cached_tokens_num = _metrics_optional_number(cached_tokens)
+    hit_ratio_num = _metrics_optional_number(hit_ratio)
+    return {
+        "available": ok,
+        "compaction": {
+            "available": bool(compaction_raw.get("available", False)) if ok else False,
+            "total_compacted_requests": _metrics_int(compaction_raw.get("total_compacted_requests"), 0) if ok else 0,
+            "total_prefix_replayed": _metrics_int(compaction_raw.get("total_prefix_replayed"), 0) if ok else 0,
+            "total_pruned_chars": _metrics_int(compaction_raw.get("total_pruned_chars"), 0) if ok else 0,
+            "total_saved_tokens": _metrics_int(compaction_raw.get("total_saved_tokens"), 0) if ok else 0,
+        },
+        "memory": {
+            "wired_gb": _metrics_optional_number(memory_raw.get("wired_gb")) if ok else None,
+            "swap_used_gb": _metrics_optional_number(memory_raw.get("swap_used_gb")) if ok else None,
+        },
+        "switch_409_count": _metrics_int(
+            data.get("switch_409_count", switch_raw.get("switch_409_count")), 0
+        ) if ok else 0,
+        "switch_429_count": _metrics_int(
+            data.get("switch_429_count", switch_raw.get("switch_429_count")), 0
+        ) if ok else 0,
+        "loop_guard": {"total_loops_detected": loops_detected if ok else 0},
+        "traces": {
+            "backend_cached_tokens": int(cached_tokens_num) if cached_tokens_num is not None else None,
+            "backend_cache_hit_ratio": hit_ratio_num,
+        },
+    }
+
+
 def _normalize_harness_sync(raw: Any) -> dict[str, Any] | None:
     """Normalize connector sync output so success is only claimed when every active sync passed."""
     if raw is None:
@@ -1438,6 +1507,19 @@ class LLMOpManager:
         if code == 200 and isinstance(data, dict):
             return data
         return None
+
+    def fetch_engine_metrics(self) -> dict[str, Any]:
+        """Read normalized everyday telemetry from OjasRun ``/api/v1/metrics``.
+
+        Older OjasRun builds without the endpoint (404) or an offline engine degrade
+        cleanly to available=False with neutral defaults instead of failing the dashboard.
+        """
+        code, data, err = _loopback_get_json(f"{self.ojasrun_base}/api/v1/metrics", timeout=1.2)
+        if code == 200 and isinstance(data, dict):
+            return normalize_engine_metrics(data, available=True)
+        out = normalize_engine_metrics(None, available=False)
+        out["error"] = err or (f"HTTP {code}" if code is not None else "unavailable")
+        return out
 
     def fetch_engine_profiles(self) -> list[dict[str, Any]]:
         """Read saved per-model optimization profiles from OjasRun Engine v1 API."""
@@ -2828,5 +2910,6 @@ class LLMOpManager:
             "before_after": before_after,
             "usage": usage,
             "optimization": optimization,
+            "engine_metrics": self.fetch_engine_metrics(),
             "local_models_count": len(models),
         }

@@ -1472,5 +1472,156 @@ class LLMOpTests(unittest.TestCase):
             self.assertEqual(daily_by_date["2027-01-01"]["total_tokens"], 12000)
 
 
+    def test_fetch_engine_metrics_normalizes_everyday_telemetry(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            payload = {
+                "memory": {"wired_gb": 12.5, "swap_used_gb": 0.25},
+                "switch_metrics": {"switch_409_count": 1, "switch_429_count": 2},
+                "switch_409_count": 1,
+                "switch_429_count": 2,
+                "compaction": {
+                    "available": True,
+                    "total_compacted_requests": 25,
+                    "total_prefix_replayed": 19,
+                    "total_pruned_chars": 48210,
+                    "total_saved_tokens": 303231,
+                },
+                "loop_guard": {"total_loops_detected": 3},
+                "traces": {
+                    "backend_cached_tokens": 420,
+                    "backend_cache_hit_ratio": 0.84,
+                },
+            }
+            with unittest.mock.patch(
+                "harness.llmop._loopback_get_json",
+                return_value=(200, payload, None),
+            ) as mock_get:
+                metrics = mgr.fetch_engine_metrics()
+            self.assertEqual(
+                mock_get.call_args.args[0],
+                "http://127.0.0.1:19876/api/v1/metrics",
+            )
+            self.assertTrue(metrics["available"])
+            self.assertEqual(
+                metrics["compaction"],
+                {
+                    "available": True,
+                    "total_compacted_requests": 25,
+                    "total_prefix_replayed": 19,
+                    "total_pruned_chars": 48210,
+                    "total_saved_tokens": 303231,
+                },
+            )
+            self.assertEqual(metrics["memory"], {"wired_gb": 12.5, "swap_used_gb": 0.25})
+            self.assertEqual(metrics["switch_409_count"], 1)
+            self.assertEqual(metrics["switch_429_count"], 2)
+            self.assertEqual(metrics["loop_guard"], {"total_loops_detected": 3})
+            self.assertEqual(
+                metrics["traces"],
+                {"backend_cached_tokens": 420, "backend_cache_hit_ratio": 0.84},
+            )
+
+            # Missing loop_guard defaults to 0 and trace fallback field names normalize cleanly.
+            minimal = {
+                "compaction": {},
+                "memory": {},
+                "switch_metrics": {"switch_409_count": 4},
+                "traces": {
+                    "backend_cached_tokens_total": 100,
+                    "backend_cache_hit_rate": 0.5,
+                },
+            }
+            with unittest.mock.patch(
+                "harness.llmop._loopback_get_json",
+                return_value=(200, minimal, None),
+            ):
+                sparse = mgr.fetch_engine_metrics()
+            self.assertTrue(sparse["available"])
+            self.assertEqual(sparse["loop_guard"], {"total_loops_detected": 0})
+            self.assertEqual(sparse["switch_409_count"], 4)
+            self.assertEqual(sparse["switch_429_count"], 0)
+            self.assertFalse(sparse["compaction"]["available"])
+            self.assertEqual(sparse["compaction"]["total_compacted_requests"], 0)
+            self.assertEqual(sparse["memory"], {"wired_gb": None, "swap_used_gb": None})
+            self.assertEqual(
+                sparse["traces"],
+                {"backend_cached_tokens": 100, "backend_cache_hit_ratio": 0.5},
+            )
+
+    def test_fetch_engine_metrics_degrades_gracefully_on_404_or_unreachable(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            with unittest.mock.patch(
+                "harness.llmop._loopback_get_json",
+                return_value=(404, None, "HTTP 404"),
+            ):
+                missing = mgr.fetch_engine_metrics()
+            self.assertFalse(missing["available"])
+            self.assertEqual(missing["error"], "HTTP 404")
+            self.assertEqual(missing["switch_409_count"], 0)
+            self.assertEqual(missing["switch_429_count"], 0)
+            self.assertEqual(missing["loop_guard"], {"total_loops_detected": 0})
+            self.assertEqual(missing["memory"], {"wired_gb": None, "swap_used_gb": None})
+            self.assertEqual(
+                missing["compaction"],
+                {
+                    "available": False,
+                    "total_compacted_requests": 0,
+                    "total_prefix_replayed": 0,
+                    "total_pruned_chars": 0,
+                    "total_saved_tokens": 0,
+                },
+            )
+            self.assertEqual(
+                missing["traces"],
+                {"backend_cached_tokens": None, "backend_cache_hit_ratio": None},
+            )
+
+            with unittest.mock.patch(
+                "harness.llmop._loopback_get_json",
+                return_value=(None, None, "connection refused"),
+            ):
+                offline = mgr.fetch_engine_metrics()
+            self.assertFalse(offline["available"])
+            self.assertEqual(offline["error"], "connection refused")
+            self.assertEqual(offline["loop_guard"], {"total_loops_detected": 0})
+
+    def test_build_dashboard_includes_engine_metrics(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            metrics = {"available": True, "loop_guard": {"total_loops_detected": 0}}
+            with unittest.mock.patch("harness.llmop.collect_hardware_and_runtime", return_value={"ojasrun_online": False}), \
+                 unittest.mock.patch.object(mgr, "collect_usage_dashboard", return_value={}), \
+                 unittest.mock.patch.object(mgr, "get_before_after_report", return_value={}), \
+                 unittest.mock.patch.object(mgr, "get_optimization_state", return_value={}), \
+                 unittest.mock.patch.object(mgr, "discover_local_models", return_value=[]), \
+                 unittest.mock.patch.object(mgr, "active_endpoint", return_value={"model_id": ""}), \
+                 unittest.mock.patch.object(mgr, "fetch_engine_metrics", return_value=metrics):
+                dashboard = mgr.build_dashboard()
+            self.assertEqual(dashboard["engine_metrics"], metrics)
+
+
 if __name__ == "__main__":
     unittest.main()
