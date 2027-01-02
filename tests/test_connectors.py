@@ -1140,7 +1140,9 @@ class ConnectorsTests(unittest.TestCase):
             oc_path.write_text(json.dumps(snapshot), encoding="utf-8")
             state, drift = reg._inspect_opencode_drift(unavailable_desc)
             self.assertEqual(state, "drifted")
-            self.assertEqual(drift, ["Stale alias 'vision' present while vision backend is unavailable."])
+            # The retained image-capable everyday alias and the stale vision alias both drift.
+            self.assertIn("Stale alias 'vision' present while vision backend is unavailable.", drift)
+            self.assertTrue(any("everyday modalities.input" in d for d in drift), drift)
             reg._sync_opencode_from_descriptor(unavailable_desc)
             cleaned = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
             self.assertNotIn("vision", cleaned)
@@ -1295,9 +1297,10 @@ class ConnectorsTests(unittest.TestCase):
             models_path.write_text(json.dumps(cfg), encoding="utf-8")
             drift_state, drift = reg._inspect_pi_drift(unavailable_desc, isolated)
             self.assertEqual(drift_state, "drifted")
-            self.assertEqual(
-                drift, ["Stale alias 'ojasrun/vision' present while vision backend is unavailable."]
+            self.assertIn(
+                "Stale alias 'ojasrun/vision' present while vision backend is unavailable.", drift
             )
+            self.assertTrue(any("ojasrun/everyday input" in d for d in drift), drift)
             _run_connect(unavailable_desc)
             cleaned = json.loads(models_path.read_text(encoding="utf-8"))
             self.assertNotIn(
@@ -1343,6 +1346,55 @@ class ConnectorsTests(unittest.TestCase):
                 reg._inspect_openbot_drift({"active_model": "Qwen3-Coder-30B"}),
                 ("synced", []),
             )
+
+
+    def test_sidecar_vision_escalates_everyday_but_not_active(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            descriptor = {
+                "active_model": "Qwen3-Coder-30B",
+                "engine_kind": "omlx",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 49152,
+                "output_limit": 12288,
+                "is_vlm": True,
+                "vision_enabled": False,
+                "vision_available": True,
+                "vision_backend": "sidecar",
+                "vision_alias": "ojasrun/vision",
+                "supports_tools": True,
+                "verified": True,
+                "registered_models": [],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: descriptor,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            reg._sync_opencode_from_descriptor(descriptor)
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            self.assertEqual(models["active"]["modalities"]["input"], ["text"])
+            self.assertEqual(models["everyday"]["modalities"]["input"], ["text", "image"])
+            self.assertEqual(models["vision"]["modalities"]["input"], ["text", "image"])
+            self.assertEqual(reg._inspect_opencode_drift(descriptor), ("synced", []))
+
+            # Pi follows the same contract: active primary-only, everyday + vision image-capable.
+            state = root / "state"
+            with patch("harness.connectors._find_executable", return_value=Path("/usr/bin/true")), \
+                 patch("harness.connectors._loopback_get_json", return_value=(200, {"data": [{"id": "Qwen3-Coder-30B"}]}, None)), \
+                 patch("harness.connectors.subprocess.Popen", side_effect=OSError("skip rpc in unit test")):
+                reg._connect_pi({"descriptor": descriptor})
+            isolated = state / "connectors" / "pi" / "agent-dir"
+            cfg = json.loads((isolated / "models.json").read_text(encoding="utf-8"))
+            by_id = {m["id"]: m for m in cfg["providers"]["mac_harness_local"]["models"]}
+            self.assertEqual(by_id["ojasrun/active"]["input"], ["text"])
+            self.assertEqual(by_id["ojasrun/everyday"]["input"], ["text", "image"])
+            self.assertEqual(by_id["ojasrun/vision"]["input"], ["text", "image"])
+            self.assertEqual(reg._inspect_pi_drift(descriptor, isolated), ("synced", []))
 
 
 if __name__ == "__main__":

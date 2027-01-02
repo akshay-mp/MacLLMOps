@@ -471,7 +471,7 @@ class ConnectorRegistry:
             got_out = (everyday.get("limit") or {}).get("output")
             if got_out != exp_out:
                 drift.append(f"everyday output limit is {got_out} (expected {exp_out}).")
-            exp_input = _expected_input(descriptor)
+            exp_input = ["text", "image"] if _vision_available(descriptor) else ["text"]
             got_input = (everyday.get("modalities") or {}).get("input")
             if got_input != exp_input:
                 drift.append(f"everyday modalities.input is {got_input} (expected {exp_input}).")
@@ -686,7 +686,14 @@ class ConnectorRegistry:
         def _expected_input(record: dict[str, Any]) -> list[str]:
             return ["text", "image"] if (record.get("is_vlm") and record.get("vision_enabled")) else ["text"]
 
-        def _verify_entry(label: str, entry: dict[str, Any], rec: dict[str, Any], fallback_ctx: int, fallback_out: int) -> None:
+        def _verify_entry(
+            label: str,
+            entry: dict[str, Any],
+            rec: dict[str, Any],
+            fallback_ctx: int,
+            fallback_out: int,
+            expected_input: list[str] | None = None,
+        ) -> None:
             exp_ctx = int(rec.get("context_length") or fallback_ctx)
             got_ctx = int(entry.get("contextWindow") or 0)
             if got_ctx != exp_ctx:
@@ -695,7 +702,7 @@ class ConnectorRegistry:
             got_out = int(entry.get("maxTokens") or 0)
             if got_out != exp_out:
                 drift.append(f"{label} maxTokens is {got_out} (expected {exp_out}).")
-            exp_input = _expected_input(rec)
+            exp_input = expected_input if expected_input is not None else _expected_input(rec)
             got_input = entry.get("input")
             if got_input != exp_input:
                 drift.append(f"{label} input is {got_input} (expected {exp_input}).")
@@ -717,7 +724,14 @@ class ConnectorRegistry:
         if everyday_entry is None:
             drift.append("Missing Pi alias 'ojasrun/everyday'.")
         else:
-            _verify_entry("ojasrun/everyday", everyday_entry, descriptor, fallback_ctx, fallback_out)
+            _verify_entry(
+                "ojasrun/everyday",
+                everyday_entry,
+                descriptor,
+                fallback_ctx,
+                fallback_out,
+                expected_input=["text", "image"] if _vision_available(descriptor) else ["text"],
+            )
         vision_entry = entries.get("ojasrun/vision")
         if _vision_available(descriptor):
             if vision_entry is None:
@@ -943,6 +957,9 @@ class ConnectorRegistry:
             if (descriptor.get("is_vlm") and descriptor.get("vision_enabled"))
             else ["text"]
         )
+        # ojasrun/everyday escalates image requests to an enabled vision sidecar,
+        # matching OjasRun's /api/connect/sync-opencode contract; active stays pinned.
+        everyday_input = ["text", "image"] if _vision_available(descriptor) else ["text"]
 
         # Keep existing valid non-hash entries; prune only stale commit-hash keys.
         models: dict[str, Any] = {}
@@ -1073,7 +1090,7 @@ class ConnectorRegistry:
                 "id": "ojasrun/everyday",
                 "name": f"OjasRun Everyday ({active_model} · {engine_label})",
                 "tool_call": bool(descriptor.get("supports_tools", True)),
-                "modalities": {"input": active_input, "output": ["text"]},
+                "modalities": {"input": everyday_input, "output": ["text"]},
                 "limit": {"context": ctx_limit, "output": out_limit},
             },
         )
@@ -1995,6 +2012,7 @@ class ConnectorRegistry:
             if ((desc or {}).get("is_vlm") and (desc or {}).get("vision_enabled"))
             else ["text"]
         )
+        everyday_input = ["text", "image"] if _vision_available(desc) else ["text"]
 
         # Check loopback endpoint reachability & whether model_id is actually served
         ep_code, ep_data, ep_err = _loopback_get_json(f"{safe_url.rstrip('/')}/models", timeout=1.0)
@@ -2055,7 +2073,7 @@ class ConnectorRegistry:
         active_verified = (desc or {}).get("verified") is True or model_id in verified_ids
         explicit_model = "model" in options and bool(str(options.get("model") or "").strip())
         _add_desired(_model_entry("ojasrun/active", f"OjasRun Active ({model_id})", desc or {}, ctx_win, max_out, active_input))
-        _add_desired(_model_entry("ojasrun/everyday", f"OjasRun Everyday ({model_id})", desc or {}, ctx_win, max_out, active_input))
+        _add_desired(_model_entry("ojasrun/everyday", f"OjasRun Everyday ({model_id})", desc or {}, ctx_win, max_out, everyday_input))
         vision_available = _vision_available(desc)
         if vision_available:
             vision_label = _vision_label(desc)
