@@ -402,7 +402,7 @@ class ConnectorRegistry:
         if expected_url and opts.get("baseURL") != expected_url:
             drift.append(f"baseURL is {opts.get('baseURL')!r} (expected {expected_url!r}).")
         models = prov.get("models") if isinstance(prov.get("models"), dict) else {}
-        managed_alias_keys = {"active", "local-only", "auto"}
+        managed_alias_keys = {"active", "local-only", "auto", "everyday"}
         active_model = str(descriptor.get("active_model") or "")
 
         def _expected_input(record: dict[str, Any]) -> list[str]:
@@ -430,6 +430,21 @@ class ConnectorRegistry:
             exp_tools = bool(descriptor.get("supports_tools", True))
             if bool(models["active"].get("tool_call", False)) != exp_tools:
                 drift.append("active tool_call capability does not match the verified descriptor.")
+        everyday = models.get("everyday")
+        if not isinstance(everyday, dict) or everyday.get("id") != "ojasrun/everyday":
+            drift.append("Missing alias 'everyday' -> 'ojasrun/everyday'.")
+        else:
+            exp_ctx = int(descriptor.get("context_limit") or 65536)
+            got_ctx = (everyday.get("limit") or {}).get("context")
+            if got_ctx != exp_ctx:
+                drift.append(f"everyday context limit is {got_ctx} (expected {exp_ctx}).")
+            exp_input = _expected_input(descriptor)
+            got_input = (everyday.get("modalities") or {}).get("input")
+            if got_input != exp_input:
+                drift.append(f"everyday modalities.input is {got_input} (expected {exp_input}).")
+            exp_tools = bool(descriptor.get("supports_tools", True))
+            if bool(everyday.get("tool_call", False)) != exp_tools:
+                drift.append("everyday tool_call capability does not match the verified descriptor.")
         for key, entry in models.items():
             if isinstance(entry, dict):
                 eid = str(entry.get("id") or "")
@@ -489,7 +504,7 @@ class ConnectorRegistry:
                 not mid
                 or _COMMIT_HASH_RE.fullmatch(mid)
                 or mid in seen_ids
-                or mid in {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto"}
+                or mid in {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday"}
             ):
                 continue
             mpath = str(rec.get("model_path") or "")
@@ -515,8 +530,8 @@ class ConnectorRegistry:
         models = prov.get("models")
         if not isinstance(models, dict):
             return []
-        managed_alias_keys = {"active", "local-only", "auto"}
-        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto"}
+        managed_alias_keys = {"active", "local-only", "auto", "everyday"}
+        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday"}
         out: list[dict[str, Any]] = []
         for key, entry in models.items():
             if key in managed_alias_keys or not isinstance(entry, dict):
@@ -553,11 +568,12 @@ class ConnectorRegistry:
         if not isinstance(models, list):
             return []
         out: list[dict[str, Any]] = []
+        managed_alias_ids = {"ojasrun/active", "ojasrun/local-only", "ojasrun/auto", "ojasrun/everyday"}
         for entry in models:
             if not isinstance(entry, dict):
                 continue
             mid = str(entry.get("id") or "")
-            if not mid or mid == "ojasrun/active":
+            if not mid or mid in managed_alias_ids:
                 continue
             out.append(
                 {
@@ -630,11 +646,18 @@ class ConnectorRegistry:
         verified_records = self._registered_models_for_sync(descriptor)
         verified_ids = {str(rec.get("model_id") or "") for rec in verified_records}
         active_verified = descriptor.get("verified") is True or active_model in verified_ids
+        fallback_ctx = int(descriptor.get("context_limit") or 65536)
+        fallback_out = int(descriptor.get("output_limit") or 16384)
         active_entry = entries.get("ojasrun/active")
         if active_entry is None:
             drift.append("Missing Pi alias 'ojasrun/active'.")
         else:
-            _verify_entry("ojasrun/active", active_entry, descriptor, 65536, 16384)
+            _verify_entry("ojasrun/active", active_entry, descriptor, fallback_ctx, fallback_out)
+        everyday_entry = entries.get("ojasrun/everyday")
+        if everyday_entry is None:
+            drift.append("Missing Pi alias 'ojasrun/everyday'.")
+        else:
+            _verify_entry("ojasrun/everyday", everyday_entry, descriptor, fallback_ctx, fallback_out)
         if active_model and active_verified and active_model not in entries:
             drift.append(f"Active model '{active_model}' not listed in Pi models.json.")
         for rec in verified_records:
@@ -845,7 +868,7 @@ class ConnectorRegistry:
 
         # Keep existing valid non-hash entries; prune only stale commit-hash keys.
         models: dict[str, Any] = {}
-        managed_alias_keys = {"active", "local-only", "auto"}
+        managed_alias_keys = {"active", "local-only", "auto", "everyday"}
         seen_existing_ids: set[str] = set()
         for key, entry in existing_models.items():
             if not isinstance(entry, dict):
@@ -967,6 +990,16 @@ class ConnectorRegistry:
             },
         )
         _alias(
+            "everyday",
+            {
+                "id": "ojasrun/everyday",
+                "name": f"OjasRun Everyday ({active_model} · {engine_label})",
+                "tool_call": bool(descriptor.get("supports_tools", True)),
+                "modalities": {"input": active_input, "output": ["text"]},
+                "limit": {"context": ctx_limit, "output": out_limit},
+            },
+        )
+        _alias(
             "local-only",
             {
                 "id": "ojasrun/local-only",
@@ -1034,6 +1067,7 @@ class ConnectorRegistry:
         active_slug = re.sub(r"[^a-z0-9.]+", "-", active_model.lower()).strip("-")
         expected_refs = {
             "ojasrun-local/active",
+            "ojasrun-local/everyday",
             "ojasrun-local/local-only",
             f"ojasrun-local/{active_slug}",
             active_model,
@@ -1930,6 +1964,7 @@ class ConnectorRegistry:
         active_verified = (desc or {}).get("verified") is True or model_id in verified_ids
         explicit_model = "model" in options and bool(str(options.get("model") or "").strip())
         _add_desired(_model_entry("ojasrun/active", f"OjasRun Active ({model_id})", desc or {}, ctx_win, max_out, active_input))
+        _add_desired(_model_entry("ojasrun/everyday", f"OjasRun Everyday ({model_id})", desc or {}, ctx_win, max_out, active_input))
         if model_id != "ojasrun/active" and (active_verified or explicit_model):
             _add_desired(_model_entry(model_id, model_id, desc or {}, ctx_win, max_out, active_input))
         for rec in reg_models:

@@ -822,6 +822,233 @@ class ConnectorsTests(unittest.TestCase):
             self.assertEqual(report["skipped_count"], 2)
             self.assertEqual(report["manual_count"], 1)
 
+    def test_opencode_registers_everyday_alias_with_honest_modalities(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            descriptor = {
+                "active_model": "Qwen3-Coder-30B",
+                "engine_kind": "omlx",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 49152,
+                "output_limit": 12288,
+                "is_vlm": True,
+                "vision_enabled": False,
+                "supports_tools": True,
+                "registered_models": [],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: descriptor,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            res = reg._sync_opencode_from_descriptor(descriptor)
+            self.assertTrue(res["synced"])
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            everyday = models["everyday"]
+            self.assertEqual(everyday["id"], "ojasrun/everyday")
+            self.assertEqual(everyday["name"], "OjasRun Everyday (Qwen3-Coder-30B · oMLX)")
+            self.assertEqual(everyday["modalities"]["input"], ["text"])
+            self.assertEqual(everyday["modalities"]["output"], ["text"])
+            self.assertEqual(everyday["limit"], {"context": 49152, "output": 12288})
+            self.assertTrue(everyday["tool_call"])
+            # Strict pinned alias and existing managed aliases remain intact.
+            self.assertEqual(models["active"]["id"], "ojasrun/active")
+            self.assertEqual(models["active"]["modalities"]["input"], ["text"])
+            self.assertEqual(models["local-only"]["id"], "ojasrun/local-only")
+            self.assertEqual(models["auto"]["id"], "ojasrun/auto")
+            self.assertEqual(reg._inspect_opencode_drift(descriptor), ("synced", []))
+
+            # Image capability is advertised only when vision is actually enabled.
+            vision_desc = {**descriptor, "vision_enabled": True}
+            reg._sync_opencode_from_descriptor(vision_desc)
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            self.assertEqual(models["everyday"]["modalities"]["input"], ["text", "image"])
+            self.assertEqual(models["active"]["modalities"]["input"], ["text", "image"])
+            self.assertEqual(reg._inspect_opencode_drift(vision_desc), ("synced", []))
+
+    def test_opencode_drift_detects_everyday_alias_regressions(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            descriptor = {
+                "active_model": "Qwen3-Coder-30B",
+                "engine_kind": "omlx",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 49152,
+                "output_limit": 12288,
+                "is_vlm": True,
+                "vision_enabled": False,
+                "supports_tools": True,
+                "registered_models": [],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: descriptor,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            reg._sync_opencode_from_descriptor(descriptor)
+            snapshot = json.loads(oc_path.read_text(encoding="utf-8"))
+
+            missing = json.loads(json.dumps(snapshot))
+            del missing["provider"]["ojasrun-local"]["models"]["everyday"]
+            oc_path.write_text(json.dumps(missing), encoding="utf-8")
+            state, drift = reg._inspect_opencode_drift(descriptor)
+            self.assertEqual(state, "drifted")
+            self.assertTrue(any("everyday" in item for item in drift))
+
+            fake_vision = json.loads(json.dumps(snapshot))
+            fake_vision["provider"]["ojasrun-local"]["models"]["everyday"]["modalities"]["input"] = ["text", "image"]
+            oc_path.write_text(json.dumps(fake_vision), encoding="utf-8")
+            state, drift = reg._inspect_opencode_drift(descriptor)
+            self.assertEqual(state, "drifted")
+            self.assertTrue(any("everyday modalities.input" in item for item in drift))
+
+            wrong_limit = json.loads(json.dumps(snapshot))
+            wrong_limit["provider"]["ojasrun-local"]["models"]["everyday"]["limit"]["context"] = 1
+            oc_path.write_text(json.dumps(wrong_limit), encoding="utf-8")
+            state, drift = reg._inspect_opencode_drift(descriptor)
+            self.assertEqual(state, "drifted")
+            self.assertTrue(any("everyday context limit" in item for item in drift))
+
+            oc_path.write_text(json.dumps(snapshot), encoding="utf-8")
+            self.assertEqual(reg._inspect_opencode_drift(descriptor), ("synced", []))
+
+    def test_everyday_is_classified_as_managed_alias_not_user_model(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            oc_path.write_text(json.dumps({
+                "provider": {
+                    "ojasrun-local": {
+                        "models": {
+                            "active": {"id": "ojasrun/active"},
+                            "everyday": {"id": "ojasrun/everyday"},
+                            "local-only": {"id": "ojasrun/local-only"},
+                            "auto": {"id": "ojasrun/auto"},
+                            "shadow-everyday": {"id": "ojasrun/everyday"},
+                            "user-model": {"id": "User-1", "name": "User Model"},
+                        }
+                    }
+                }
+            }), encoding="utf-8")
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            available = reg._opencode_available_models()
+            self.assertEqual([m["id"] for m in available], ["User-1"])
+            self.assertEqual([m["slug"] for m in available], ["user-model"])
+
+            registered = [
+                {"model_id": "ojasrun/everyday", "verified": True},
+                {"model_id": "User-1", "verified": True},
+            ]
+            sync_ids = [r["model_id"] for r in reg._registered_models_for_sync({"registered_models": registered})]
+            self.assertEqual(sync_ids, ["User-1"])
+
+            # A verified model whose preferred slug is 'everyday' cannot overwrite the alias.
+            descriptor = {
+                "active_model": "User-1",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 65536,
+                "output_limit": 16384,
+                "registered_models": [
+                    {"model_id": "User-2", "slug": "everyday", "verified": True},
+                    {"model_id": "User-1", "verified": True},
+                ],
+            }
+            reg._sync_opencode_from_descriptor(descriptor)
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            self.assertEqual(models["everyday"]["id"], "ojasrun/everyday")
+            user2_slugs = [key for key, entry in models.items() if entry.get("id") == "User-2"]
+            self.assertEqual(len(user2_slugs), 1)
+            self.assertNotEqual(user2_slugs[0], "everyday")
+
+    def test_pi_registers_everyday_alias_and_drift_checks_it(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            descriptor = {
+                "active_model": "Qwen3-Coder-30B",
+                "engine_kind": "omlx",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 49152,
+                "output_limit": 12288,
+                "is_vlm": True,
+                "vision_enabled": False,
+                "supports_tools": True,
+                "verified": True,
+                "registered_models": [],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=state,
+                provider_descriptor_provider=lambda: descriptor,
+            )
+
+            def _run_connect(desc):
+                with patch("harness.connectors._find_executable", return_value=Path("/usr/bin/true")), \
+                     patch("harness.connectors._loopback_get_json", return_value=(200, {"data": [{"id": "Qwen3-Coder-30B"}]}, None)), \
+                     patch("harness.connectors.subprocess.Popen", side_effect=OSError("skip rpc in unit test")):
+                    return reg._connect_pi({"descriptor": desc})
+
+            _run_connect(descriptor)
+            isolated = state / "connectors" / "pi" / "agent-dir"
+            models_path = isolated / "models.json"
+            cfg = json.loads(models_path.read_text(encoding="utf-8"))
+            by_id = {m["id"]: m for m in cfg["providers"]["mac_harness_local"]["models"]}
+            everyday = by_id["ojasrun/everyday"]
+            self.assertEqual(everyday["name"], "OjasRun Everyday (Qwen3-Coder-30B)")
+            self.assertEqual(everyday["input"], ["text"])
+            self.assertEqual(everyday["contextWindow"], 49152)
+            self.assertEqual(everyday["maxTokens"], 12288)
+            self.assertTrue(everyday["tool_call"])
+            self.assertEqual(by_id["ojasrun/active"]["input"], ["text"])
+            available_ids = {m["id"] for m in reg._pi_available_models()}
+            self.assertNotIn("ojasrun/everyday", available_ids)
+            self.assertNotIn("ojasrun/active", available_ids)
+            self.assertEqual(reg._inspect_pi_drift(descriptor, isolated), ("synced", []))
+
+            vision_desc = {**descriptor, "vision_enabled": True}
+            _run_connect(vision_desc)
+            cfg = json.loads(models_path.read_text(encoding="utf-8"))
+            by_id = {m["id"]: m for m in cfg["providers"]["mac_harness_local"]["models"]}
+            self.assertEqual(by_id["ojasrun/everyday"]["input"], ["text", "image"])
+            self.assertEqual(by_id["ojasrun/active"]["input"], ["text", "image"])
+            self.assertEqual(reg._inspect_pi_drift(vision_desc, isolated), ("synced", []))
+
+            # Missing alias is drift.
+            missing = json.loads(json.dumps(cfg))
+            missing["providers"]["mac_harness_local"]["models"] = [
+                m for m in missing["providers"]["mac_harness_local"]["models"]
+                if m.get("id") != "ojasrun/everyday"
+            ]
+            models_path.write_text(json.dumps(missing), encoding="utf-8")
+            drift_state, drift = reg._inspect_pi_drift(vision_desc, isolated)
+            self.assertEqual(drift_state, "drifted")
+            self.assertTrue(any("Missing Pi alias 'ojasrun/everyday'" in d for d in drift))
+
+            # Fake modality capability is drift.
+            fake = json.loads(json.dumps(cfg))
+            for entry in fake["providers"]["mac_harness_local"]["models"]:
+                if entry.get("id") == "ojasrun/everyday":
+                    entry["input"] = ["text"]
+            models_path.write_text(json.dumps(fake), encoding="utf-8")
+            drift_state, drift = reg._inspect_pi_drift(vision_desc, isolated)
+            self.assertEqual(drift_state, "drifted")
+            self.assertTrue(any("ojasrun/everyday input" in d for d in drift))
+
 
 if __name__ == "__main__":
     unittest.main()
