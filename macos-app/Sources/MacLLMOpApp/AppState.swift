@@ -62,6 +62,8 @@ final class AppState {
     static let onboardingKey = "MacLLMOpHasCompletedOnboardingDashboard"
     private static let lastProjectKey = "MacLLMOpLastProjectPath"
     private static let dismissedGettingStartedKey = "MacLLMOpDismissedGettingStarted"
+    private static let autoRaiseWiredLimitKey = "MacLLMOpAutoRaiseWiredLimitOnLoad"
+    private static let keepAwakeDownloadsKey = "MacLLMOpKeepAwakeDuringDownloads"
 
     var selectedSection: NavSection = .dashboard
     var dashboardMode: DashboardMode = .beforeAfter
@@ -96,6 +98,18 @@ final class AppState {
     var lastOptimizeReceipt: OptimizationReceipt?
     var enabledTechniqueIds: Set<String> = []
     var runProbeOnOptimize = true
+    var isApplyingWiredLimit = false
+    var autoRaiseWiredLimitOnLoad: Bool = true {
+        didSet {
+            UserDefaults.standard.set(autoRaiseWiredLimitOnLoad, forKey: Self.autoRaiseWiredLimitKey)
+        }
+    }
+    var keepAwakeDuringDownloads: Bool = true {
+        didSet {
+            UserDefaults.standard.set(keepAwakeDuringDownloads, forKey: Self.keepAwakeDownloadsKey)
+        }
+    }
+    private var hasPromptedWiredLimitThisSession = false
 
     // Connectors & Harness state
     var connectors: [ConnectorItem] = []
@@ -149,6 +163,12 @@ final class AppState {
         let completed = UserDefaults.standard.bool(forKey: Self.onboardingKey)
         dashboardMode = completed ? .usage : .beforeAfter
         dismissedGettingStarted = UserDefaults.standard.bool(forKey: Self.dismissedGettingStartedKey)
+        if UserDefaults.standard.object(forKey: Self.autoRaiseWiredLimitKey) != nil {
+            autoRaiseWiredLimitOnLoad = UserDefaults.standard.bool(forKey: Self.autoRaiseWiredLimitKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.keepAwakeDownloadsKey) != nil {
+            keepAwakeDuringDownloads = UserDefaults.standard.bool(forKey: Self.keepAwakeDownloadsKey)
+        }
     }
 
     func dismissGettingStarted() {
@@ -193,6 +213,45 @@ final class AppState {
     var selectedModelMissingReason: String? {
         guard let profile = selectedProfile else { return "Model profile '\(selectedModel)' is unavailable." }
         return profile.binaryPresent == true ? nil : (profile.missingReason ?? "Runtime binary not found.")
+    }
+
+    var recommendedWiredLimitMB: Int? {
+        MetalWiredLimitController.recommendedTargetMB(
+            totalRamGb: dashboard?.hardwareRuntime.hardware.totalRamGb,
+            recommendedMb: dashboard?.hardwareRuntime.hardware.wiredLimitRecommendedMb
+        )
+    }
+
+    var needsWiredLimitBoost: Bool {
+        dashboard?.hardwareRuntime.hardware.wiredLimitOk != true && recommendedWiredLimitMB != nil
+    }
+
+    @discardableResult
+    func applyMetalWiredLimit(interactive: Bool = true) async -> Bool {
+        guard !isApplyingWiredLimit, let target = recommendedWiredLimitMB else { return false }
+        isApplyingWiredLimit = true
+        defer { isApplyingWiredLimit = false }
+
+        let result = await Task.detached(priority: .userInitiated) {
+            MetalWiredLimitController.apply(targetMB: target)
+        }.value
+
+        switch result {
+        case .applied(let observedMB):
+            await refreshDashboard()
+            await refreshLocalModels()
+            showToast("Metal GPU wired limit raised to \(observedMB) MB.", isError: false)
+            return true
+        case .cancelled:
+            hasPromptedWiredLimitThisSession = true
+            if interactive {
+                showToast("Metal wired limit unchanged (cancelled).", isError: false)
+            }
+            return false
+        case .failed(let msg):
+            showToast("Could not raise Metal wired limit.", detail: msg, isError: true)
+            return false
+        }
     }
 
     func markOnboardingCompleteAndShowUsage() {
@@ -470,6 +529,9 @@ final class AppState {
     @discardableResult
     func serveModel(_ entry: LocalModelEntry) async -> Bool {
         guard let client = apiClient, !servingModelIds.contains(entry.id) else { return false }
+        if autoRaiseWiredLimitOnLoad && needsWiredLimitBoost && !hasPromptedWiredLimitThisSession {
+            _ = await applyMetalWiredLimit(interactive: false)
+        }
         servingModelIds.insert(entry.id)
         modelServeErrors.removeValue(forKey: entry.id)
         defer { servingModelIds.remove(entry.id) }
@@ -539,7 +601,7 @@ final class AppState {
             return
         }
         do {
-            let resp = try await client.startHFDownload(repoId: repoId)
+            let resp = try await client.startHFDownload(repoId: repoId, keepAwake: keepAwakeDuringDownloads)
             hfDownloads.removeAll { $0.jobId == resp.download.jobId }
             hfDownloads.insert(resp.download, at: 0)
             showToast("Downloading \(repoId)...", isError: false)
@@ -569,6 +631,9 @@ final class AppState {
         guard !enabledTechniqueIds.isEmpty else {
             showToast("Enable at least one optimization technique before applying.", isError: true)
             return
+        }
+        if enabledTechniqueIds.contains("metal_wired_limit") && needsWiredLimitBoost && !hasPromptedWiredLimitThisSession {
+            _ = await applyMetalWiredLimit(interactive: false)
         }
         isOptimizing = true
         defer { isOptimizing = false }

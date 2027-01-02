@@ -152,4 +152,22 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(mods.models.isEmpty)
         await client.shutdown()
     }
+
+    func testMetalWiredLimitRecommendedTargetAndBounds() {
+        XCTAssertEqual(MetalWiredLimitController.recommendedTargetMB(totalRamGb: 48.0, recommendedMb: 42000), 42000)
+        XCTAssertEqual(MetalWiredLimitController.recommendedTargetMB(totalRamGb: 48.0, recommendedMb: nil), 41779)
+        // Clamps above 90% of RAM
+        XCTAssertEqual(MetalWiredLimitController.recommendedTargetMB(totalRamGb: 48.0, recommendedMb: 48000), 44236)
+        // Rejects invalid / tiny targets
+        XCTAssertNil(MetalWiredLimitController.recommendedTargetMB(totalRamGb: nil, recommendedMb: nil))
+        XCTAssertNil(MetalWiredLimitController.recommendedTargetMB(totalRamGb: 2.0, recommendedMb: 1024))
+    }
+
+    func testMetalWiredLimitBuildAppleScriptValidation() throws {
+        let script = try MetalWiredLimitController.buildAppleScript(targetMB: 42000)
+        XCTAssertTrue(script.contains("/usr/sbin/sysctl iogpu.wired_limit_mb=42000"))
+        XCTAssertTrue(script.contains("with administrator privileges"))
+        XCTAssertThrowsError(try MetalWiredLimitController.buildAppleScript(targetMB: 1024))
+        XCTAssertThrowsError(try MetalWiredLimitController.buildAppleScript(targetMB: 999_999))
+    }
 }

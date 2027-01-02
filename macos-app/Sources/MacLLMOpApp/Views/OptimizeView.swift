@@ -176,8 +176,34 @@ struct OptimizeView: View {
                                             Text("Expected benefit: \(tech.benefit)")
                                                 .font(.caption2.weight(.medium))
                                                 .foregroundStyle(HarnessPalette.accentText)
+                                            if tech.id == "metal_wired_limit" {
+                                                Toggle("Auto-prompt on model load", isOn: $state.autoRaiseWiredLimitOnLoad)
+                                                    .toggleStyle(.checkbox)
+                                                    .font(.caption)
+                                                    .padding(.top, 2)
+                                            }
                                         }
                                         Spacer()
+                                        if tech.id == "metal_wired_limit" && (appState.needsWiredLimitBoost || tech.status != "active") {
+                                            let target = appState.recommendedWiredLimitMB ?? 42000
+                                            Button {
+                                                Task { _ = await appState.applyMetalWiredLimit(interactive: true) }
+                                            } label: {
+                                                HStack(spacing: 5) {
+                                                    if appState.isApplyingWiredLimit {
+                                                        ProgressView().controlSize(.small)
+                                                        Text("Raising...")
+                                                    } else {
+                                                        Image(systemName: "lock.open")
+                                                        Text("Raise to \(target) MB...")
+                                                    }
+                                                }
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.small)
+                                            .disabled(appState.isApplyingWiredLimit)
+                                            .help("Triggers the native macOS Touch ID / administrator password prompt to raise iogpu.wired_limit_mb.")
+                                        }
                                     }
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 12)

@@ -959,6 +959,7 @@ public struct HFDownloadJob: Codable, Identifiable, Equatable, Sendable {
     public let downloadedLabel: String?
     public let etaLabel: String?
     public let elapsedSeconds: Double?
+    public let keepAwake: Bool?
 
     enum CodingKeys: String, CodingKey {
         case status
@@ -973,6 +974,7 @@ public struct HFDownloadJob: Codable, Identifiable, Equatable, Sendable {
         case downloadedLabel = "downloaded_label"
         case etaLabel = "eta_label"
         case elapsedSeconds = "elapsed_seconds"
+        case keepAwake = "keep_awake"
     }
 }
 

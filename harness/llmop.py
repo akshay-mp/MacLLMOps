@@ -288,9 +288,62 @@ def collect_hardware_and_runtime(ojasrun_base: str = OJASRUN_BASE) -> dict[str, 
     }
 
 
-def _detect_format_and_quant(name: str) -> tuple[str, str | None]:
+ATOMIC_CHAT_MODELS_ROOT = Path.home() / "Library/Application Support/Atomic Chat/data/llamacpp/models"
+
+GGUF_NAME_RE = re.compile(r"gguf|iq[1-4]|q[2-8]_k|q8_0", re.IGNORECASE)
+
+# Ordered longest/most-specific first so e.g. IQ2_XXS wins over IQ2_XS and IQ2_S.
+_QUANT_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"iq1_s", "IQ1_S"),
+    (r"iq1_m", "IQ1_M"),
+    (r"iq2_xxs", "IQ2_XXS"),
+    (r"iq2_xs", "IQ2_XS"),
+    (r"iq2_s", "IQ2_S"),
+    (r"iq2_m", "IQ2_M"),
+    (r"iq3_xxs", "IQ3_XXS"),
+    (r"iq3_xs", "IQ3_XS"),
+    (r"iq3_s", "IQ3_S"),
+    (r"iq3_m", "IQ3_M"),
+    (r"iq4_nl", "IQ4_NL"),
+    (r"iq4_xs", "IQ4_XS"),
+    (r"q2_k", "Q2_K"),
+    (r"q3_k_s", "Q3_K_S"),
+    (r"q3_k_m", "Q3_K_M"),
+    (r"q3_k_l", "Q3_K_L"),
+    (r"q4_k_s", "Q4_K_S"),
+    (r"q4_k_m", "Q4_K_M"),
+    (r"q5_k_s", "Q5_K_S"),
+    (r"q5_k_m", "Q5_K_M"),
+    (r"q6_k", "Q6_K"),
+    (r"q8_0", "Q8_0"),
+    (r"oq4e", "oQ4e"),
+    (r"4[-_]?bit", "4-bit"),
+    (r"8[-_]?bit", "8-bit"),
+    (r"fp16|bf16", "FP16"),
+)
+
+
+def _dir_has_gguf(path: str | Path) -> bool:
+    """True when `path` is a directory containing at least one *.gguf file."""
+    try:
+        directory = Path(path)
+        return directory.is_dir() and any(directory.glob("*.gguf"))
+    except OSError:
+        return False
+
+
+def _dir_has_dflash2(path: str | Path) -> bool:
+    """True when `path` contains a nested `dflash2/` drafter (weights + config)."""
+    try:
+        drafter = Path(path) / "dflash2"
+        return (drafter / "model.safetensors").is_file() and (drafter / "config.json").is_file()
+    except OSError:
+        return False
+
+
+def _detect_format_and_quant(name: str, path: str | Path | None = None) -> tuple[str, str | None]:
     low = name.lower()
-    if "gguf" in low or "iq4" in low or "q4_k" in low or "q8_0" in low:
+    if (path is not None and _dir_has_gguf(path)) or GGUF_NAME_RE.search(name):
         fmt = "GGUF"
     elif "mlx" in low or "oq4" in low or "4bit" in low or "8bit" in low:
         fmt = "MLX"
@@ -300,15 +353,7 @@ def _detect_format_and_quant(name: str) -> tuple[str, str | None]:
         fmt = "Local"
 
     quant = None
-    for pattern, label in (
-        (r"oq4e", "oQ4e"),
-        (r"iq4_xs", "IQ4_XS"),
-        (r"q4_k_m", "Q4_K_M"),
-        (r"q8_0", "Q8_0"),
-        (r"4[-_]?bit", "4-bit"),
-        (r"8[-_]?bit", "8-bit"),
-        (r"fp16|bf16", "FP16"),
-    ):
+    for pattern, label in _QUANT_PATTERNS:
         if re.search(pattern, low):
             quant = label
             break
@@ -341,7 +386,11 @@ def _dir_size_gb(path: Path, max_entries: int = 2500) -> tuple[float | None, boo
                         continue
                     if entry.is_dir(follow_symlinks=False):
                         stack.append(Path(entry.path))
-                    elif entry.is_file(follow_symlinks=False):
+                    elif entry.is_file(follow_symlinks=True):
+                        try:
+                            st = entry.stat(follow_symlinks=True)
+                        except OSError:
+                            continue
                         key = (st.st_dev, st.st_ino)
                         if key not in seen_inodes:
                             seen_inodes.add(key)
@@ -413,7 +462,104 @@ class HFDownloadManager:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
 
-    def start_download(self, repo_id: str, dest_dir: Path | None = None) -> dict[str, Any]:
+    @staticmethod
+    def _fetch_hf_repo_total_bytes(repo_id: str) -> int | None:
+        try:
+            safe_repo = validate_hf_repo_id(repo_id)
+        except ValueError:
+            return None
+        url = f"https://huggingface.co/api/models/{safe_repo}?blobs=true"
+        req = Request(url, headers={"Accept": "application/json", "User-Agent": "MacLLMOp/1.0"})
+        try:
+            with urlopen(req, timeout=3.0) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except (OSError, URLError, HTTPError, ValueError, TypeError):
+            return None
+        siblings = data.get("siblings") if isinstance(data, dict) else None
+        if not isinstance(siblings, list):
+            return None
+        total = 0
+        for item in siblings:
+            if isinstance(item, dict):
+                size = item.get("size")
+                if isinstance(size, (int, float)) and size > 0:
+                    total += int(size)
+        return total if total > 0 else None
+
+    @staticmethod
+    def _measure_download_bytes(repo_id: str, dest_dir: Path | None, max_entries: int = 5000) -> int:
+        if dest_dir is not None:
+            root = Path(dest_dir)
+        else:
+            root = HF_HUB_CACHE / f"models--{repo_id.replace('/', '--')}" / "blobs"
+        if not root.exists():
+            return 0
+        total = 0
+        seen_inodes: set[tuple[int, int]] = set()
+        count = 0
+        stack = [root]
+        while stack and count < max_entries:
+            current = stack.pop()
+            try:
+                with os.scandir(current) as it:
+                    for entry in it:
+                        if count >= max_entries:
+                            break
+                        count += 1
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=True):
+                            try:
+                                st = entry.stat(follow_symlinks=True)
+                            except OSError:
+                                continue
+                            key = (st.st_dev, st.st_ino)
+                            if key not in seen_inodes:
+                                seen_inodes.add(key)
+                                total += st.st_size
+            except OSError:
+                continue
+        return total
+
+    @staticmethod
+    def _format_bytes_human(num_bytes: int) -> str:
+        if num_bytes >= 1024**3:
+            return f"{num_bytes / (1024**3):.2f} GiB"
+        if num_bytes >= 1024**2:
+            return f"{num_bytes / (1024**2):.1f} MiB"
+        if num_bytes >= 1024:
+            return f"{num_bytes / 1024:.0f} KiB"
+        return f"{num_bytes} B"
+
+    @staticmethod
+    def _format_eta(seconds: float) -> str:
+        whole = max(0, int(round(seconds)))
+        hours, rem = divmod(whole, 3600)
+        minutes, secs = divmod(rem, 60)
+        if hours > 0:
+            return f"ETA {hours:d}:{minutes:02d}:{secs:02d}"
+        return f"ETA {minutes:02d}:{secs:02d}"
+
+    def _populate_expected_size(self, job_id: str, repo_id: str) -> None:
+        total = self._fetch_hf_repo_total_bytes(repo_id)
+        if total is None:
+            return
+        with self._lock:
+            record = self._jobs.get(job_id)
+            if record is not None:
+                record["expected_total_bytes"] = total
+
+    def start_download(
+        self,
+        repo_id: str,
+        dest_dir: Path | None = None,
+        *,
+        keep_awake: bool = True,
+    ) -> dict[str, Any]:
         safe_repo = validate_hf_repo_id(repo_id)
         # Deduplicate concurrent active downloads for the same repository
         with self._lock:
@@ -449,6 +595,10 @@ class HFDownloadManager:
                     resolved_dest.mkdir(parents=True, exist_ok=True)
             argv.extend(["--local-dir", str(resolved_dest)])
 
+        using_caffeinate = bool(keep_awake and Path("/usr/bin/caffeinate").is_file())
+        if using_caffeinate:
+            argv = ["/usr/bin/caffeinate", "-i", "-s", "--", *argv]
+
         job_id = f"hf-{uuid4().hex[:8]}"
         log_dir = ensure_private_dir(self.state_dir / "llmop" / "downloads")
         log_path = log_dir / f"{job_id}.log"
@@ -456,6 +606,8 @@ class HFDownloadManager:
 
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"
+        env["HF_HUB_DISABLE_PROGRESS_BARS"] = "0"
+        env["TQDM_DISABLE"] = "0"
         try:
             proc = subprocess.Popen(
                 argv,
@@ -479,13 +631,21 @@ class HFDownloadManager:
             "exit_code": None,
             "log_path": str(log_path),
             "dest_dir": str(resolved_dest) if resolved_dest else "HF cache (~/.cache/huggingface/hub)",
+            "dest_path": str(resolved_dest) if resolved_dest else None,
+            "expected_total_bytes": None,
+            "keep_awake": using_caffeinate,
             "_proc": proc,
             "_log_file": log_file,
         }
         with self._lock:
             self._jobs[job_id] = record
+        threading.Thread(target=self._populate_expected_size, args=(job_id, safe_repo), daemon=True).start()
         threading.Thread(target=self._watch, args=(job_id,), daemon=True).start()
-        self.audit.log("hf.download_started", target=safe_repo, details={"job_id": job_id})
+        self.audit.log(
+            "hf.download_started",
+            target=safe_repo,
+            details={"job_id": job_id, "keep_awake": using_caffeinate},
+        )
         return self._public(record)
 
     def _watch(self, job_id: str) -> None:
@@ -605,6 +765,26 @@ class HFDownloadManager:
                 pass
         pct, downloaded_label, eta_label = HFDownloadManager._parse_progress(raw_progress, record["status"])
         elapsed = HFDownloadManager._elapsed_seconds(record.get("started_at"), record.get("finished_at"))
+        if record["status"] == "downloading" and pct is None:
+            dest_path_str = record.get("dest_path")
+            dest_path = Path(dest_path_str) if dest_path_str else None
+            downloaded_bytes = HFDownloadManager._measure_download_bytes(record["repo_id"], dest_path)
+            expected_total = record.get("expected_total_bytes")
+            if downloaded_bytes > 0:
+                if isinstance(expected_total, (int, float)) and expected_total > 0:
+                    total_bytes = int(expected_total)
+                    pct = round(min(99.5, (downloaded_bytes / total_bytes) * 100.0), 1)
+                    if downloaded_label is None:
+                        downloaded_label = (
+                            f"{HFDownloadManager._format_bytes_human(downloaded_bytes)} / "
+                            f"{HFDownloadManager._format_bytes_human(total_bytes)}"
+                        )
+                    if eta_label is None and elapsed is not None and elapsed >= 3.0:
+                        rate = downloaded_bytes / elapsed
+                        if rate > 0 and total_bytes > downloaded_bytes:
+                            eta_label = HFDownloadManager._format_eta((total_bytes - downloaded_bytes) / rate)
+                elif downloaded_label is None:
+                    downloaded_label = f"{HFDownloadManager._format_bytes_human(downloaded_bytes)} downloaded"
         return {
             "job_id": record["job_id"],
             "repo_id": record["repo_id"],
@@ -618,6 +798,7 @@ class HFDownloadManager:
             "downloaded_label": downloaded_label,
             "eta_label": eta_label,
             "elapsed_seconds": elapsed,
+            "keep_awake": bool(record.get("keep_awake", False)),
         }
 
 
@@ -826,17 +1007,28 @@ class LLMOpManager:
             }
 
         resolved_path = self._resolve_onboard_path(raw_path)
-        payload = {
-            "local_path": str(resolved_path),
-            "verify": bool(verify),
-            "sync_opencode": False,
-        }
         code, data, err = _loopback_post_json(
-            f"{self.ojasrun_base}/api/models/onboard",
-            payload,
+            f"{self.ojasrun_base}/api/plan/execute",
+            {
+                "local_path": str(resolved_path),
+                "goal": "multi_agent",
+                "verify": bool(verify),
+            },
             headers={"Origin": self.ojasrun_base},
-            timeout=45.0,
+            timeout=120.0,
         )
+        if code == 404:
+            # Older OjasRun builds expose only the onboard endpoint
+            code, data, err = _loopback_post_json(
+                f"{self.ojasrun_base}/api/models/onboard",
+                {
+                    "local_path": str(resolved_path),
+                    "verify": bool(verify),
+                    "sync_opencode": False,
+                },
+                headers={"Origin": self.ojasrun_base},
+                timeout=120.0,
+            )
         ok = code == 200
         refreshed_rt = collect_hardware_and_runtime(self.ojasrun_base)
         live_url: str | None = None
@@ -846,10 +1038,36 @@ class LLMOpManager:
                 if matched["id"] in models_list or matched["name"] in models_list:
                     live_url = str(backend.get("base_url") or "")
                     break
+        if live_url is None:
+            refreshed_rt_info = refreshed_rt.get("runtime") or {}
+            if (
+                isinstance(refreshed_rt_info, dict)
+                and refreshed_rt_info.get("state") in ("running_managed", "running_external")
+                and refreshed_rt_info.get("model") in (matched["id"], matched["name"])
+            ):
+                live_url = f"{self.ojasrun_base}/v1"
+        if ok and not live_url:
+            live_url = f"{self.ojasrun_base}/v1"
+
+        served_id: str | None = None
+        if isinstance(data, dict):
+            for candidate in (
+                (data.get("runtime") or {}).get("model") if isinstance(data.get("runtime"), dict) else None,
+                (data.get("plan") or {}).get("model_id") if isinstance(data.get("plan"), dict) else None,
+                (data.get("profile") or {}).get("model_id") if isinstance(data.get("profile"), dict) else None,
+            ):
+                if isinstance(candidate, str) and candidate:
+                    served_id = candidate
+                    break
+        if served_id is None:
+            rt_info = refreshed_rt.get("runtime") or {}
+            if isinstance(rt_info, dict) and isinstance(rt_info.get("model"), str):
+                served_id = rt_info["model"]
+        canonical_id = served_id if (ok and served_id in (matched["id"], matched["name"])) else matched["id"]
 
         with path_lock(self.state_path):
             state = self._load_state()
-            state["active_model_id"] = matched["id"]
+            state["active_model_id"] = canonical_id
             state["active_model_path"] = str(resolved_path)
             if ok:
                 state["active_base_url"] = validate_loopback_url(live_url or f"{self.ojasrun_base}/v1")
@@ -912,10 +1130,18 @@ class LLMOpManager:
                 mid = str(entry.get("id", "")) if isinstance(entry, dict) else ""
                 if mid and not mid.startswith("ojasrun/"):
                     live_map.setdefault(mid, f"{self.ojasrun_base}/v1")
+        rt_info = runtime.get("runtime") or {}
+        if (
+            isinstance(rt_info, dict)
+            and rt_info.get("state") in ("running_managed", "running_external")
+            and rt_info.get("model")
+        ):
+            live_map.setdefault(str(rt_info["model"]), f"{self.ojasrun_base}/v1")
 
         active_id = self._load_state().get("active_model_id")
         models: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
+        seen_paths: set[str] = set()
 
         def add_entry(
             *,
@@ -931,9 +1157,19 @@ class LLMOpManager:
             key_name = name.lower()
             if key_id in seen_ids or key_name in seen_ids:
                 return
+            resolved_key: str | None = None
+            if path:
+                try:
+                    resolved_key = str(Path(path).resolve())
+                except OSError:
+                    resolved_key = str(path)
+                if resolved_key in seen_paths:
+                    return
             seen_ids.add(key_id)
             seen_ids.add(key_name)
-            fmt, quant = _detect_format_and_quant(f"{model_id} {path or ''}")
+            if resolved_key:
+                seen_paths.add(resolved_key)
+            fmt, quant = _detect_format_and_quant(f"{model_id} {path or ''}", path=path)
             fit_code, fit_label = estimate_fit_for_ram(size_gb, budget_gb)
             models.append(
                 {
@@ -949,7 +1185,15 @@ class LLMOpManager:
                     "fit_label": fit_label,
                     "live": served_url is not None,
                     "base_url": served_url,
-                    "is_active": bool(active_id and model_id == active_id),
+                    "is_active": bool(
+                        active_id
+                        and (
+                            model_id == active_id
+                            or name == active_id
+                            or active_id.rsplit("/", 1)[-1] == name
+                        )
+                    ),
+                    "dflash_available": bool(path and _dir_has_dflash2(path)),
                 }
             )
 
@@ -1017,18 +1261,58 @@ class LLMOpManager:
                 served_url=live_map.get(name),
             )
 
+        # 4) Atomic Chat llama.cpp GGUF model directories (depth 1 and 2)
+        if ATOMIC_CHAT_MODELS_ROOT.is_dir():
+            candidates = [
+                *ATOMIC_CHAT_MODELS_ROOT.glob("*"),
+                *ATOMIC_CHAT_MODELS_ROOT.glob("*/*"),
+            ]
+            for candidate in sorted(candidates):
+                try:
+                    resolved = candidate.resolve(strict=True) if candidate.is_dir() else None
+                except OSError:
+                    continue
+                if resolved is None or not resolved.is_dir() or not _dir_has_gguf(resolved):
+                    continue
+                size_gb, truncated = _dir_size_gb(resolved)
+                if size_gb is None or size_gb < 0.05:
+                    continue
+                add_entry(
+                    model_id=candidate.name,
+                    name=candidate.name,
+                    source="atomic_chat",
+                    path=str(candidate),
+                    size_gb=size_gb,
+                    size_truncated=truncated,
+                    served_url=live_map.get(candidate.name),
+                )
+
         return models
 
     @staticmethod
     def _match_local_weight_path(model_id: str) -> str | None:
-        if not DEFAULT_INFERENCE_ROOT.is_dir():
-            return None
         needle = model_id.lower()
-        stem = needle.removesuffix("-helper")
-        for candidate in DEFAULT_INFERENCE_ROOT.glob("*/models/*"):
-            cname = candidate.name.lower()
-            if candidate.is_dir() and (needle in cname or (len(stem) >= 4 and stem in cname)):
-                return str(candidate)
+        if DEFAULT_INFERENCE_ROOT.is_dir():
+            stem = needle.removesuffix("-helper")
+            candidates = list(DEFAULT_INFERENCE_ROOT.glob("*/models/*"))
+            shared_models = DEFAULT_INFERENCE_ROOT / "models"
+            if shared_models.is_dir():
+                candidates.extend(
+                    p for p in shared_models.glob("*") if not p.name.startswith(".")
+                )
+            for candidate in candidates:
+                cname = candidate.name.lower()
+                if candidate.is_dir() and (needle in cname or (len(stem) >= 4 and stem in cname)):
+                    return str(candidate)
+        if HF_HUB_CACHE.is_dir():
+            for entry in HF_HUB_CACHE.glob("models--*"):
+                if not entry.is_dir():
+                    continue
+                parts = entry.name.removeprefix("models--").split("--", 1)
+                repo_id = "/".join(parts)
+                repo_name = parts[-1]
+                if needle in (repo_id.lower(), repo_name.lower()):
+                    return str(entry.resolve() if entry.is_symlink() else entry)
         return None
 
     # --- Hugging Face Hub Search ---
@@ -1124,6 +1408,8 @@ class LLMOpManager:
         enabled_set = set(state.get("active_techniques", []))
         wired_ok = hw.get("wired_limit_ok") is True
         ojas_online = runtime.get("ojasrun_online") is True
+        active_plan = rt_cfg.get("active_plan")
+        engine_kind = str(rt_cfg.get("engine_kind") or "")
         max_conc = rt_cfg.get("max_concurrent_requests")
         rw_live = bool(ojas_online and isinstance(max_conc, int) and max_conc >= 2)
         helper_live = any(
@@ -1158,6 +1444,12 @@ class LLMOpManager:
                 "enabled": enabled,
             }
 
+        plan_live = bool(active_plan.get("dflash_enabled") or active_plan.get("mtp_enabled")) if isinstance(active_plan, dict) else False
+        if engine_kind == "strata_poly":
+            # strata-poly only reports DFlash-2 truthfully via its active plan; never infer from auto_load.
+            spec_live = plan_live
+        else:
+            spec_live = plan_live if isinstance(active_plan, dict) and active_plan else bool(ojas_online and rt_cfg.get("auto_load") is True)
         techniques = [
             _tech(
                 "metal_wired_limit",
@@ -1170,9 +1462,9 @@ class LLMOpManager:
             _tech(
                 "speculative_decoding",
                 "Speculative decoding & chunked prefill",
-                "Enables DFlash-2 / MTP draft acceleration with chunked prefill and skip_vision_encoder for text/coding workloads.",
+                "DFlash-2 drafter acceleration for strata-poly, or DFlash-2 / MTP draft acceleration with chunked prefill for other engines.",
                 "Preserves 33+ tok/s solo interactive decode",
-                bool(ojas_online and rt_cfg.get("auto_load") is True),
+                spec_live,
                 offline_status="ready" if ojas_online else "unavailable",
             ),
             _tech(
@@ -1243,11 +1535,16 @@ class LLMOpManager:
         runtime_applied = False
         runtime_apply_error: str | None = None
         hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
+        rt_cfg = hw_runtime.get("runtime") or {}
+        engine_kind = str(rt_cfg.get("engine_kind") or "")
+        active_plan = rt_cfg.get("active_plan")
         if hw_runtime.get("ojasrun_online"):
-            payload = {
+            payload: dict[str, Any] = {
                 "max_concurrent_requests": 2 if "rw_concurrency" in chosen_techniques else 1,
                 "paged_ssd_cache_enabled": "auto_kvzip" in chosen_techniques,
             }
+            if engine_kind == "strata_poly" or (isinstance(active_plan, dict) and "dflash_enabled" in active_plan):
+                payload["dflash_enabled"] = "speculative_decoding" in chosen_techniques
             code, _, err = _loopback_post_json(
                 f"{self.ojasrun_base}/api/runtime/config",
                 payload,
@@ -1257,12 +1554,24 @@ class LLMOpManager:
             if code == 200:
                 hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
                 confirmed = hw_runtime.get("runtime") or {}
+                non_omlx = engine_kind in ("llama_cpp", "strata_poly")
                 runtime_applied = (
                     confirmed.get("max_concurrent_requests") == payload["max_concurrent_requests"]
-                    and confirmed.get("paged_ssd_cache_enabled") == payload["paged_ssd_cache_enabled"]
+                    and (non_omlx or confirmed.get("paged_ssd_cache_enabled") == payload["paged_ssd_cache_enabled"])
                 )
                 if not runtime_applied:
                     runtime_apply_error = "OjasRun accepted config update, but /api/status did not confirm new values."
+                elif confirmed.get("restart_required") is True and confirmed.get("state") == "running_managed":
+                    # Engine-level knobs (e.g. DFlash-2) only take effect after a managed restart.
+                    restart_code, _, restart_err = _loopback_post_json(
+                        f"{self.ojasrun_base}/api/runtime/restart",
+                        {},
+                        headers={"Origin": self.ojasrun_base},
+                        timeout=120.0,
+                    )
+                    hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
+                    if restart_code != 200:
+                        runtime_apply_error = restart_err or f"Runtime restart failed (HTTP {restart_code})"
             else:
                 runtime_apply_error = err or f"HTTP {code}"
         else:
@@ -1331,15 +1640,20 @@ class LLMOpManager:
             str(m.get("id")) for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")
         ] if isinstance(data, dict) else []
         # Never probe a different model and report the result as model_id's verification.
-        if advertised and model_id not in advertised:
-            sample = ", ".join(advertised[:3])
-            return {
-                "ok": False,
-                "reason": f"Selected model '{model_id}' is not currently served at {safe_base} (serving: {sample})",
-                "advertised_models": advertised[:10],
-            }
+        probe_model_id = model_id
+        if advertised and probe_model_id not in advertised:
+            short_id = model_id.rsplit("/", 1)[-1] if "/" in model_id else None
+            if short_id and short_id in advertised:
+                probe_model_id = short_id
+            else:
+                sample = ", ".join(advertised[:3])
+                return {
+                    "ok": False,
+                    "reason": f"Selected model '{model_id}' is not currently served at {safe_base} (serving: {sample})",
+                    "advertised_models": advertised[:10],
+                }
         payload = {
-            "model": model_id,
+            "model": probe_model_id,
             "messages": [{"role": "user", "content": "Reply with only: OK"}],
             "max_tokens": 16,
             "temperature": 0,
@@ -1353,14 +1667,14 @@ class LLMOpManager:
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urlopen(req, timeout=25.0) as resp:
+            with urlopen(req, timeout=45.0) as resp:
                 body = json.loads(resp.read().decode("utf-8", errors="replace"))
             elapsed_ms = round((time.monotonic() - started) * 1000, 1)
             usage = body.get("usage") if isinstance(body, dict) else {}
             comp = int((usage or {}).get("completion_tokens") or 0)
             return {
                 "ok": True,
-                "model_probed": model_id,
+                "model_probed": probe_model_id,
                 "latency_ms": elapsed_ms,
                 "completion_tokens": comp or None,
                 "tokens_per_second": round(comp / (elapsed_ms / 1000), 1) if comp > 0 and elapsed_ms > 0 else None,
@@ -1384,11 +1698,12 @@ class LLMOpManager:
         # Attach latest user-run live probe receipt strictly matching the active model
         latest_probe = None
         if active["model_id"] and self.receipts_dir.is_dir():
+            match_ids = {active["model_id"], active["model_id"].rsplit("/", 1)[-1]}
             for path in sorted(self.receipts_dir.glob("*.json"), reverse=True):
                 data = _safe_json(path)
                 if (
                     isinstance(data, dict)
-                    and data.get("model_id") == active["model_id"]
+                    and data.get("model_id") in match_ids
                     and isinstance(data.get("probe"), dict)
                     and data["probe"].get("ok")
                 ):

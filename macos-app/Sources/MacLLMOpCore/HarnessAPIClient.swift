@@ -39,7 +39,7 @@ public final class HarnessAPIClient: @unchecked Sendable {
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.urlCache = nil
         config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 90
+        config.timeoutIntervalForResource = 180
         self.session = URLSession(configuration: config)
     }
 
@@ -65,7 +65,7 @@ public final class HarnessAPIClient: @unchecked Sendable {
         return result
     }
 
-    private func makeRequest(path: String, method: String = "GET", body: [String: Any]? = nil) throws -> URLRequest {
+    private func makeRequest(path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil) throws -> URLRequest {
         guard let url = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
             throw APIError.invalidURL(path)
         }
@@ -74,6 +74,9 @@ public final class HarnessAPIClient: @unchecked Sendable {
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
+        if let timeout {
+            req.timeoutInterval = timeout
+        }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
@@ -83,8 +86,8 @@ public final class HarnessAPIClient: @unchecked Sendable {
         return req
     }
 
-    private func send<T: Decodable>(_ type: T.Type, path: String, method: String = "GET", body: [String: Any]? = nil, allowErrorPayload: Bool = false) async throws -> T {
-        let req = try makeRequest(path: path, method: method, body: body)
+    private func send<T: Decodable>(_ type: T.Type, path: String, method: String = "GET", body: [String: Any]? = nil, allowErrorPayload: Bool = false, timeout: TimeInterval? = nil) async throws -> T {
+        let req = try makeRequest(path: path, method: method, body: body, timeout: timeout)
         let (data, response) = try await session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(status) {
@@ -249,7 +252,8 @@ public final class HarnessAPIClient: @unchecked Sendable {
             path: "/api/v1/llmop/models/serve",
             method: "POST",
             body: payload,
-            allowErrorPayload: true
+            allowErrorPayload: true,
+            timeout: 150
         )
     }
 
@@ -268,8 +272,13 @@ public final class HarnessAPIClient: @unchecked Sendable {
         return try await send(HFSearchResponse.self, path: path)
     }
 
-    public func startHFDownload(repoId: String) async throws -> HFDownloadActionResponse {
-        try await send(HFDownloadActionResponse.self, path: "/api/v1/llmop/hf/download", method: "POST", body: ["repo_id": repoId])
+    public func startHFDownload(repoId: String, keepAwake: Bool = true) async throws -> HFDownloadActionResponse {
+        try await send(
+            HFDownloadActionResponse.self,
+            path: "/api/v1/llmop/hf/download",
+            method: "POST",
+            body: ["repo_id": repoId, "keep_awake": keepAwake]
+        )
     }
 
     public func hfDownloads() async throws -> [HFDownloadJob] {
@@ -289,7 +298,8 @@ public final class HarnessAPIClient: @unchecked Sendable {
             OptimizeRunResponse.self,
             path: "/api/v1/llmop/optimize/run",
             method: "POST",
-            body: ["model_id": modelId, "techniques": techniques, "run_probe": runProbe]
+            body: ["model_id": modelId, "techniques": techniques, "run_probe": runProbe],
+            timeout: 90
         )
     }
 

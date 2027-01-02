@@ -929,7 +929,11 @@ class BridgeServer:
                         return
                     if path == "/api/v1/llmop/hf/download":
                         dest = Path(str(body["dest_dir"])) if body.get("dest_dir") else None
-                        job = bridge.llmop.downloads.start_download(str(body.get("repo_id", "")), dest_dir=dest)
+                        job = bridge.llmop.downloads.start_download(
+                            str(body.get("repo_id", "")),
+                            dest_dir=dest,
+                            keep_awake=bool(body.get("keep_awake", True)),
+                        )
                         self._send_json(202, {"ok": True, "download": job})
                         return
                     if path.startswith("/api/v1/llmop/hf/downloads/") and path.endswith("/cancel"):

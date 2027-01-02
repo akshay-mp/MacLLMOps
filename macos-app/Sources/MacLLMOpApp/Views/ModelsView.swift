@@ -117,6 +117,9 @@ struct ModelsView: View {
                         .font(.caption2.monospacedDigit().weight(.semibold))
                         .foregroundStyle(HarnessPalette.accentText)
                 }
+                if job.keepAwake == true && job.status == "downloading" {
+                    StatusPill(label: "Awake", tone: .accent, showDot: false)
+                }
                 StatusPill.forStatus(job.status)
                 if job.status == "downloading" {
                     Button("Cancel") {
@@ -126,9 +129,15 @@ struct ModelsView: View {
                     .controlSize(compact ? .mini : .small)
                 }
             }
-            if let pct = job.progressPercent, job.status == "downloading" {
-                ProgressView(value: pct, total: 100.0)
-                    .tint(HarnessPalette.accentBlue)
+            if job.status == "downloading" {
+                if let pct = job.progressPercent {
+                    ProgressView(value: pct, total: 100.0)
+                        .tint(HarnessPalette.accentBlue)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .tint(HarnessPalette.accentBlue)
+                }
             }
             let metaParts: [String] = [
                 job.downloadedLabel,
@@ -422,6 +431,31 @@ struct ModelsView: View {
                     )
                     .font(.caption)
                     .foregroundStyle(HarnessPalette.inkSecondary)
+                    if appState.needsWiredLimitBoost {
+                        let currentMb = appState.dashboard?.hardwareRuntime.hardware.wiredLimitMb ?? 0
+                        HStack(spacing: 8) {
+                            Text("macOS default Metal GPU cap is active (iogpu.wired_limit_mb=\(currentMb)).")
+                                .font(.caption)
+                                .foregroundStyle(HarnessPalette.statusWarning)
+                            Spacer()
+                            Button {
+                                Task { _ = await appState.applyMetalWiredLimit(interactive: true) }
+                            } label: {
+                                if appState.isApplyingWiredLimit {
+                                    HStack(spacing: 4) {
+                                        ProgressView().controlSize(.small)
+                                        Text("Raising...")
+                                    }
+                                } else {
+                                    Text("Raise GPU Limit...")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(appState.isApplyingWiredLimit)
+                        }
+                        .padding(.top, 2)
+                    }
                 }
             }
 
@@ -519,6 +553,11 @@ struct ModelsView: View {
                     .buttonStyle(.bordered)
                     .disabled(!manualRepoId.contains("/") || !appState.hfCliAvailable)
                 }
+
+                Toggle("Keep Mac awake during downloads (caffeinate)", isOn: $bindable.keepAwakeDuringDownloads)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .foregroundStyle(HarnessPalette.inkSecondary)
 
                 // Active Downloads tray
                 if !appState.hfDownloads.isEmpty {
