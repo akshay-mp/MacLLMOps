@@ -1176,10 +1176,11 @@ class ConnectorRegistry:
             "ojasrun-local/active",
             "ojasrun-local/everyday",
             "ojasrun-local/local-only",
-            "ojasrun-local/vision",
             f"ojasrun-local/{active_slug}",
             active_model,
         }
+        if _vision_available(descriptor):
+            expected_refs.add("ojasrun-local/vision")
         local_agents = 0
         for _aid, model_col, agent_json in rows:
             m = str(model_col or "")

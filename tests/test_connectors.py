@@ -1324,6 +1324,33 @@ class ConnectorsTests(unittest.TestCase):
             self.assertEqual(by_id["ojasrun/vision"]["name"], "OjasRun Vision (Qwen3-Coder-30B · primary)")
             self.assertEqual(reg._inspect_pi_drift(fallback_desc, isolated), ("synced", []))
 
+    def test_openbot_flags_vision_alias_when_vision_unavailable(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "openbot.db"
+            conn = sqlite3.connect(str(db_path))
+            conn.execute("CREATE TABLE projection_agents (agent_id TEXT, model TEXT, agent_json TEXT)")
+            conn.execute(
+                "INSERT INTO projection_agents VALUES (?, ?, ?)",
+                ("a1", "ojasrun-local/vision", json.dumps({"name": "Vision Agent"})),
+            )
+            conn.commit()
+            conn.close()
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                openbot_db_path=db_path,
+            )
+            for descriptor in (
+                {"active_model": "Qwen3-Coder-30B", "vision_available": False},
+                {"active_model": "Qwen3-Coder-30B"},
+            ):
+                state, drift = reg._inspect_openbot_drift(descriptor)
+                self.assertEqual(state, "drifted")
+                self.assertEqual(len(drift), 1)
+                self.assertIn("ojasrun-local/vision", drift[0])
+
     def test_openbot_recognizes_vision_alias_as_read_only_valid_reference(self):
         workspace = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:
@@ -1343,7 +1370,20 @@ class ConnectorsTests(unittest.TestCase):
                 openbot_db_path=db_path,
             )
             self.assertEqual(
-                reg._inspect_openbot_drift({"active_model": "Qwen3-Coder-30B"}),
+                reg._inspect_openbot_drift(
+                    {"active_model": "Qwen3-Coder-30B", "vision_available": True}
+                ),
+                ("synced", []),
+            )
+            # Older descriptors without the explicit flag use the VLM+enabled fallback.
+            self.assertEqual(
+                reg._inspect_openbot_drift(
+                    {
+                        "active_model": "Qwen3-Coder-30B",
+                        "is_vlm": True,
+                        "vision_enabled": True,
+                    }
+                ),
                 ("synced", []),
             )
 
