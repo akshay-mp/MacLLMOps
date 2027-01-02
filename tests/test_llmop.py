@@ -74,7 +74,7 @@ class LLMOpTests(unittest.TestCase):
             self.assertFalse(probe["ok"])
             self.assertIn("not currently served", probe["reason"])
 
-            # Live probe resolves repo ID (owner/name) to exact advertised short name
+            # A bare short advertised name is a different identity; never probe it for org/name.
             class _FakeResp:
                 def __enter__(self):
                     return self
@@ -88,14 +88,25 @@ class LLMOpTests(unittest.TestCase):
             with unittest.mock.patch(
                 "harness.llmop._loopback_get_json",
                 return_value=(200, {"data": [{"id": "Qwen3.5-9B-8bit"}]}, None),
-            ), unittest.mock.patch("harness.llmop.urlopen", return_value=_FakeResp()) as mock_urlopen:
+            ), unittest.mock.patch("harness.llmop.urlopen", return_value=_FakeResp()):
                 probe_short = LLMOpManager._run_live_probe(
                     "http://127.0.0.1:19876/v1", "mlx-community/Qwen3.5-9B-8bit"
                 )
-            self.assertTrue(probe_short["ok"])
-            self.assertEqual(probe_short["model_probed"], "Qwen3.5-9B-8bit")
+            self.assertFalse(probe_short["ok"])
+            self.assertIn("not currently served", probe_short["reason"])
+
+            # Exact advertised identity probes the selected model.
+            with unittest.mock.patch(
+                "harness.llmop._loopback_get_json",
+                return_value=(200, {"data": [{"id": "mlx-community/Qwen3.5-9B-8bit"}]}, None),
+            ), unittest.mock.patch("harness.llmop.urlopen", return_value=_FakeResp()) as mock_urlopen:
+                probe_exact = LLMOpManager._run_live_probe(
+                    "http://127.0.0.1:19876/v1", "mlx-community/Qwen3.5-9B-8bit"
+                )
+            self.assertTrue(probe_exact["ok"])
+            self.assertEqual(probe_exact["model_probed"], "mlx-community/Qwen3.5-9B-8bit")
             sent_body = json.loads(mock_urlopen.call_args.args[0].data.decode("utf-8"))
-            self.assertEqual(sent_body["model"], "Qwen3.5-9B-8bit")
+            self.assertEqual(sent_body["model"], "mlx-community/Qwen3.5-9B-8bit")
 
             # Before/After report flags reference measurement honestly on mismatched model
             ba = mgr.get_before_after_report({"backends": [], "hardware": {"hw_model": "Mac17,9", "total_ram_gb": 48.0}})
@@ -429,12 +440,32 @@ class LLMOpTests(unittest.TestCase):
             self.assertTrue(res_live["ok"])
             self.assertTrue(res_live["already_live"])
 
-            # Mocked onboard success updates state and returns serving
+            # Accepted request without confirmed running engine must not be reported as serving.
             with unittest.mock.patch.object(
                 mgr, "discover_local_models", return_value=discovered_offline
             ), unittest.mock.patch(
                 "harness.llmop.collect_hardware_and_runtime",
                 return_value={"ojasrun_online": True, "backends": [], "hardware": {}},
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, {"ok": True}, None),
+            ):
+                res_unconfirmed = mgr.serve_model("org/my-model")
+            self.assertFalse(res_unconfirmed["ok"])
+            self.assertEqual(res_unconfirmed["serve_state"], "pending_serve")
+            self.assertIn("did not confirm", res_unconfirmed["error"].lower())
+
+            # Mocked onboard success is serving only when engine status confirms the model.
+            with unittest.mock.patch.object(
+                mgr, "discover_local_models", return_value=discovered_offline
+            ), unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime",
+                return_value={
+                    "ojasrun_online": True,
+                    "backends": [],
+                    "hardware": {},
+                    "runtime": {"state": "running_managed", "model": "org/my-model"},
+                },
             ), unittest.mock.patch(
                 "harness.llmop._loopback_post_json",
                 return_value=(200, {"ok": True}, None),
@@ -448,7 +479,7 @@ class LLMOpTests(unittest.TestCase):
                 {"local_path": str(model_dir.resolve()), "goal": "multi_agent", "verify": False},
             )
 
-            # When OjasRun returns canonical short name matching matched["name"], persist it
+            # Exact fully-qualified engine identity is required; a bare short name is a different id.
             with unittest.mock.patch.object(
                 mgr, "discover_local_models", return_value=discovered_offline
             ), unittest.mock.patch(
@@ -456,11 +487,53 @@ class LLMOpTests(unittest.TestCase):
                 return_value={"ojasrun_online": True, "backends": [], "hardware": {}},
             ), unittest.mock.patch(
                 "harness.llmop._loopback_post_json",
-                return_value=(200, {"runtime": {"model": "my-model"}, "plan": {"model_id": "my-model"}}, None),
+                return_value=(200, {"runtime": {"state": "running_managed", "model": "my-model"}, "plan": {"model_id": "my-model"}}, None),
             ):
-                res_canon = mgr.serve_model("org/my-model")
-            self.assertTrue(res_canon["ok"])
-            self.assertEqual(mgr._load_state()["active_model_id"], "my-model")
+                res_short = mgr.serve_model("org/my-model")
+            self.assertFalse(res_short["ok"])
+            self.assertEqual(res_short["serve_state"], "pending_serve")
+
+            # Exact identity confirmation persists the activation.
+            with unittest.mock.patch.object(
+                mgr, "discover_local_models", return_value=discovered_offline
+            ), unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime",
+                side_effect=[
+                    {"ojasrun_online": True, "backends": [], "hardware": {}},
+                    {
+                        "ojasrun_online": True,
+                        "backends": [],
+                        "hardware": {},
+                        "runtime": {"state": "running_managed", "model": "org/my-model"},
+                    },
+                ],
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, {
+                    "runtime": {"state": "running_managed", "model": "org/my-model"},
+                    "plan": {"model_id": "org/my-model"},
+                    "activation_id": "act-exact",
+                }, None),
+            ):
+                res_exact = mgr.serve_model("org/my-model")
+            self.assertTrue(res_exact["ok"])
+            self.assertEqual(res_exact["serve_state"], "serving")
+            self.assertEqual(mgr._load_state()["active_model_id"], "org/my-model")
+            self.assertEqual(res_exact["active"]["activation_id"], "act-exact")
+            self.assertTrue(res_exact["active"]["activation_matches_selected"])
+            # Differently-qualified engine model identity must not be accepted as running this model.
+            with unittest.mock.patch.object(
+                mgr, "discover_local_models", return_value=discovered_offline
+            ), unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime",
+                return_value={"ojasrun_online": True, "backends": [], "hardware": {}},
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, {"runtime": {"state": "running_managed", "model": "other-org/my-model"}}, None),
+            ):
+                res_other_org = mgr.serve_model("org/my-model")
+            self.assertFalse(res_other_org["ok"])
+            self.assertEqual(res_other_org["serve_state"], "pending_serve")
 
     def test_detect_format_and_quant(self):
         from harness.llmop import _detect_format_and_quant
@@ -621,11 +694,12 @@ class LLMOpTests(unittest.TestCase):
             base["runtime"]["active_plan"] = {"dflash_enabled": True, "mtp_enabled": False}
             self.assertTrue(spec(base)["live_active"])
 
-            # Empty / missing plan falls back to auto_load
+            # Empty / missing plan never infers speculative decoding from auto_load.
             base["runtime"]["active_plan"] = {}
-            self.assertTrue(spec(base)["live_active"])
+            self.assertFalse(spec(base)["live_active"])
+            self.assertFalse(spec(base)["editable"])
             del base["runtime"]["active_plan"]
-            self.assertTrue(spec(base)["live_active"])
+            self.assertFalse(spec(base)["live_active"])
 
     def test_runtime_applied_ignores_paged_ssd_for_llama_cpp(self):
         workspace = Path(__file__).resolve().parents[1]
@@ -653,11 +727,15 @@ class LLMOpTests(unittest.TestCase):
                     techniques=["rw_concurrency", "auto_kvzip"],
                     run_probe=False,
                 )
-            self.assertEqual(
-                mock_post.call_args.args[1],
-                {"max_concurrent_requests": 2, "paged_ssd_cache_enabled": True},
-            )
+            # auto_kvzip is a gateway boot knob, never mapped to paged_ssd_cache_enabled.
+            self.assertEqual(mock_post.call_args.args[1], {"max_concurrent_requests": 2})
+            self.assertNotIn("paged_ssd_cache_enabled", mock_post.call_args.args[1])
             self.assertTrue(res["receipt"]["runtime_applied"])
+            self.assertIn("auto_kvzip", res["receipt"]["ignored_techniques"])
+            kv = next(t for t in res["optimization"]["techniques"] if t["id"] == "auto_kvzip")
+            self.assertFalse(kv["editable"])
+            self.assertTrue(kv["read_only"])
+            self.assertNotIn("ssd storage", kv["description"].lower().replace("not ssd storage", ""))
 
     def test_strata_poly_forwards_dflash_and_restarts_managed_runtime(self):
         workspace = Path(__file__).resolve().parents[1]
@@ -710,7 +788,6 @@ class LLMOpTests(unittest.TestCase):
                 config_call.args[1],
                 {
                     "max_concurrent_requests": 2,
-                    "paged_ssd_cache_enabled": False,
                     "dflash_enabled": True,
                 },
             )
@@ -760,7 +837,13 @@ class LLMOpTests(unittest.TestCase):
 
             # paged_ssd_cache_enabled stays unconfirmed (absent) yet must not block runtime_applied.
             confirmed = json.loads(json.dumps(strata))
-            confirmed["runtime"].update({"max_concurrent_requests": 2, "restart_required": False})
+            confirmed["runtime"].update(
+                {
+                    "max_concurrent_requests": 2,
+                    "restart_required": False,
+                    "active_plan": {"dflash_enabled": True},
+                }
+            )
             with unittest.mock.patch(
                 "harness.llmop.collect_hardware_and_runtime", side_effect=[strata, confirmed]
             ), unittest.mock.patch(
@@ -877,7 +960,11 @@ class LLMOpTests(unittest.TestCase):
             self.assertTrue(res["engine_activated"])
             self.assertFalse(res["harness_sync"]["ok"])
             self.assertIn("locked", res["harness_sync"]["error"])
-            self.assertEqual(mgr._load_state()["active_model_id"], "my-model")
+            state = mgr._load_state()
+            self.assertEqual(state["active_model_id"], "my-model")
+            self.assertEqual(state["last_activation"]["activation_id"], "act-123")
+            self.assertEqual(state["last_activation"]["model_id"], "my-model")
+            self.assertEqual(state["last_activation"]["requested_model_id"], "my-model")
 
     def test_run_optimization_preserves_planner_concurrency_unless_overridden(self):
         workspace = Path(__file__).resolve().parents[1]
@@ -901,13 +988,439 @@ class LLMOpTests(unittest.TestCase):
                 "harness.llmop._loopback_post_json",
                 return_value=(200, {}, None),
             ) as mock_post:
-                mgr.run_optimization(model_id="my-model", techniques=["auto_kvzip"], run_probe=False)
-                sent = mock_post.call_args.args[1]
-                self.assertNotIn("max_concurrent_requests", sent)
+                res_ro = mgr.run_optimization(model_id="my-model", techniques=["auto_kvzip"], run_probe=False)
+                self.assertEqual(mock_post.call_count, 0)
+                self.assertIn("auto_kvzip", res_ro["receipt"]["ignored_techniques"])
+                self.assertFalse(res_ro["receipt"]["runtime_applied"])
 
-                mgr.run_optimization(model_id="my-model", techniques=["rw_concurrency", "auto_kvzip"], run_probe=False)
+                res_rw = mgr.run_optimization(
+                    model_id="my-model", techniques=["rw_concurrency", "auto_kvzip"], run_probe=False
+                )
+                self.assertEqual(mock_post.call_count, 1)
                 sent_with_rw = mock_post.call_args.args[1]
                 self.assertEqual(sent_with_rw["max_concurrent_requests"], 4)
+                self.assertNotIn("paged_ssd_cache_enabled", sent_with_rw)
+                self.assertIn("auto_kvzip", res_rw["receipt"]["ignored_techniques"])
+
+    def test_models_match_uses_exact_identity(self):
+        from harness.llmop import _models_match
+
+        self.assertTrue(_models_match("orgA/name", "orgA/name"))
+        self.assertTrue(_models_match("OrgA/Name", "orga/name"))
+        self.assertFalse(_models_match("orgA/name", "orgB/name"))
+        self.assertFalse(_models_match("orgA/name", "name"))
+        self.assertFalse(_models_match("foo-helper", "foo"))
+        self.assertFalse(_models_match("foo", "foo-helper"))
+        self.assertFalse(_models_match("", "name"))
+        self.assertFalse(_models_match(None, "name"))
+
+    def test_optimization_goals_match_engine_literals_and_restore_defaults(self):
+        from harness.llmop import (
+            CANONICAL_WORKLOAD_GOALS,
+            WORKLOAD_GOAL_OPTIONS,
+            normalize_workload_goal,
+        )
+
+        # OjasRun config.py WorkloadGoal = solo_fast | multi_agent | long_context | memory_saver.
+        self.assertEqual(set(CANONICAL_WORKLOAD_GOALS), {"solo_fast", "multi_agent", "long_context", "memory_saver"})
+        self.assertEqual(
+            [opt["label"] for opt in WORKLOAD_GOAL_OPTIONS],
+            ["Maximum speed", "Balanced", "Lower memory usage", "Longer context"],
+        )
+        self.assertTrue({opt["engine_goal"] for opt in WORKLOAD_GOAL_OPTIONS} <= set(CANONICAL_WORKLOAD_GOALS))
+        self.assertEqual(normalize_workload_goal("Maximum speed"), "solo_fast")
+        # Balanced is the recommended baseline profile; there is no balanced engine goal.
+        self.assertEqual(normalize_workload_goal("Balanced"), "solo_fast")
+        self.assertEqual(normalize_workload_goal("multi_agent"), "multi_agent")
+        self.assertEqual(normalize_workload_goal("Lower memory usage"), "memory_saver")
+        self.assertEqual(normalize_workload_goal("Longer context"), "long_context")
+        with self.assertRaises(ValueError):
+            normalize_workload_goal("turbo")
+
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            before = {
+                "ojasrun_online": True,
+                "backends": [],
+                "hardware": {},
+                "runtime": {
+                    "engine_kind": "strata_poly",
+                    "state": "running_managed",
+                    "workload_goal": "long_context",
+                    "max_concurrent_requests": 4,
+                    "paged_ssd_cache_enabled": False,
+                    "active_plan": {"dflash_enabled": True, "mtp_enabled": False},
+                    "restart_required": False,
+                },
+            }
+            after_defaults = json.loads(json.dumps(before))
+            after_defaults["runtime"].update(
+                {
+                    "workload_goal": "solo_fast",
+                    "max_concurrent_requests": 1,
+                    "paged_ssd_cache_enabled": True,
+                    "active_plan": {"dflash_enabled": False, "mtp_enabled": False},
+                }
+            )
+            with unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime",
+                side_effect=[before, after_defaults],
+            ) as mock_collect, unittest.mock.patch(
+                "harness.llmop._loopback_post_json", return_value=(200, {"ok": True}, None)
+            ) as mock_post:
+                res = mgr.run_optimization(
+                    model_id="strata/model",
+                    techniques=["restore_defaults"],
+                    run_probe=False,
+                )
+            self.assertEqual(mock_collect.call_count, 2)
+            self.assertEqual(
+                mock_post.call_args.args[1],
+                {
+                    "workload_goal": "solo_fast",
+                    "max_concurrent_requests": 1,
+                    "paged_ssd_cache_enabled": True,
+                    "dflash_enabled": False,
+                },
+            )
+            self.assertTrue(res["receipt"]["runtime_applied"])
+            self.assertEqual(res["receipt"]["saved_techniques"], [])
+            state = mgr._load_state()
+            self.assertEqual(state["model_recipes"]["strata/model"]["goal"], "solo_fast")
+            self.assertEqual(state["model_recipes"]["strata/model"]["techniques"], [])
+            opt = res["optimization"]
+            self.assertEqual(opt["applied"]["goal"], "solo_fast")
+            self.assertEqual(opt["applied"]["engine_config"]["max_concurrent_requests"], 1)
+            self.assertTrue(any(h["model_id"] == "strata/model" for h in opt["history"]))
+
+            # Per-model history keeps goals/recipes isolated by exact model id.
+            multi = json.loads(json.dumps(before))
+            multi["runtime"].update({"workload_goal": "multi_agent", "max_concurrent_requests": 2, "active_plan": {"dflash_enabled": False}})
+            mem = json.loads(json.dumps(multi))
+            mem["runtime"]["workload_goal"] = "memory_saver"
+            with unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime", side_effect=[multi, multi]
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json", return_value=(200, {"ok": True}, None)
+            ):
+                mgr.run_optimization(
+                    model_id="orgA/name",
+                    techniques=["rw_concurrency"],
+                    goal="multi_agent",
+                    run_probe=False,
+                )
+            with unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime", side_effect=[mem, mem]
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json", return_value=(200, {"ok": True}, None)
+            ):
+                mgr.run_optimization(
+                    model_id="orgB/name",
+                    techniques=[],
+                    goal="memory_saver",
+                    run_probe=False,
+                )
+            state = mgr._load_state()
+            self.assertEqual(state["model_recipes"]["orgA/name"]["goal"], "multi_agent")
+            self.assertEqual(state["model_recipes"]["orgB/name"]["goal"], "memory_saver")
+            self.assertEqual(state["model_recipes"]["strata/model"]["goal"], "solo_fast")
+
+    def test_pending_restart_read_only_and_activation_identity(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            # Save a per-model recipe for orgA/name while the engine actually runs orgB/name.
+            state = mgr._load_state()
+            state.update(
+                {
+                    "active_model_id": "orgA/name",
+                    "active_model_path": str(Path(tmp)),
+                    "active_base_url": "http://127.0.0.1:19876/v1",
+                    "active_source": "ojasrun",
+                    "model_recipes": {
+                        "orgA/name": {
+                            "goal": "solo_fast",
+                            "techniques": ["rw_concurrency", "speculative_decoding"],
+                            "updated_at": "2027-01-01T00:00:00Z",
+                        }
+                    },
+                    "last_activation": {"activation_id": "act-old", "model_id": "orgA/name"},
+                }
+            )
+            mgr._save_state(state)
+            runtime = {
+                "ojasrun_online": True,
+                "backends": [],
+                "hardware": {},
+                "runtime": {
+                    "engine_kind": "strata_poly",
+                    "state": "running_managed",
+                    "model": "orgB/name",
+                    "workload_goal": "solo_fast",
+                    "max_concurrent_requests": 2,
+                    "active_plan": {"dflash_enabled": True, "mtp_enabled": False},
+                    "restart_required": True,
+                },
+            }
+            opt = mgr.get_optimization_state(runtime)
+            self.assertEqual(opt["selected_model_id"], "orgA/name")
+            self.assertEqual(opt["running_model_id"], "orgB/name")
+            self.assertEqual(opt["applied"]["model_id"], "orgB/name")
+            self.assertTrue(opt["pending_restart"])
+            self.assertTrue(opt["restart_required"])
+            techs = {t["id"]: t for t in opt["techniques"]}
+            self.assertEqual(techs["rw_concurrency"]["status"], "pending_restart")
+            self.assertEqual(techs["speculative_decoding"]["status"], "pending_restart")
+            self.assertFalse(techs["auto_kvzip"]["editable"])
+            self.assertTrue(techs["auto_kvzip"]["read_only"])
+            self.assertEqual(techs["priority_lanes"]["status"], "read_only")
+
+            active = mgr.active_endpoint(runtime)
+            self.assertEqual(active["serve_state"], "pending_serve")
+            self.assertEqual(active["pending_reason"], "different_model_running")
+            self.assertEqual(active["engine_model_id"], "orgB/name")
+            self.assertEqual(active["selected_model_id"], "orgA/name")
+            self.assertFalse(active["activation_matches_selected"])
+
+            # Applying to orgA/name must not mutate the running orgB/name engine.
+            with unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime", return_value=runtime
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json", return_value=(200, {"ok": True}, None)
+            ) as mock_post:
+                res = mgr.run_optimization(
+                    model_id="orgA/name", techniques=["rw_concurrency"], run_probe=False
+                )
+            self.assertEqual(mock_post.call_count, 0)
+            self.assertFalse(res["receipt"]["runtime_applied"])
+            self.assertEqual(res["receipt"]["engine_apply_blocked"], "different_model_running")
+            self.assertFalse(res["ok"])
+
+            # Unsupported speculative decoding is reported as unsupported, not editable.
+            offline_plan = {
+                "ojasrun_online": True,
+                "backends": [],
+                "hardware": {},
+                "runtime": {"engine_kind": "llama_cpp", "active_plan": {}},
+            }
+            techs2 = {t["id"]: t for t in mgr.get_optimization_state(offline_plan)["techniques"]}
+            self.assertEqual(techs2["speculative_decoding"]["status"], "unsupported")
+            self.assertFalse(techs2["speculative_decoding"]["editable"])
+            self.assertFalse(techs2["speculative_decoding"]["supported"])
+
+    def test_discovery_distinguishes_running_listed_verified_and_selected(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "hub"
+            for repo in ("orgA--name", "orgB--name", "orgC--name"):
+                d = cache / f"models--{repo}" / "snapshots" / "rev"
+                d.mkdir(parents=True)
+                (d / "model.safetensors").write_bytes(b"\x00" * 16)
+            state_dir = root / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            state = mgr._load_state()
+            state["active_model_id"] = "orgB/name"
+            mgr._save_state(state)
+            profiles = [
+                {"model_id": "orgA/name", "verified": True, "runtime_state": "running"},
+                {"model_id": "orgC/name", "verified": False, "runtime_state": "on_demand"},
+            ]
+
+            def fake_get(url, **_kwargs):
+                if url.endswith("/api/v1/profiles"):
+                    return 200, {"profiles": profiles, "active_model": "orgA/name"}, None
+                if url.endswith("/v1/models"):
+                    return 200, {"data": [{"id": "orgB/name"}]}, None
+                return 404, None, "HTTP 404"
+
+            runtime = {
+                "ojasrun_online": True,
+                "backends": [],
+                "hardware": {"wired_limit_mb": 42000},
+                "runtime": {
+                    "state": "running_managed",
+                    "model": "orgA/name",
+                    "engine_kind": "mlx",
+                },
+            }
+            with unittest.mock.patch("harness.llmop.HF_HUB_CACHE", cache), unittest.mock.patch(
+                "harness.llmop.DEFAULT_INFERENCE_ROOT", root / "no-inference"
+            ), unittest.mock.patch(
+                "harness.llmop.ATOMIC_CHAT_MODELS_ROOT", root / "no-atomic"
+            ), unittest.mock.patch(
+                "harness.llmop._dir_size_gb", return_value=(1.0, False)
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_get_json", side_effect=fake_get
+            ):
+                models = {m["id"]: m for m in mgr.discover_local_models(runtime)}
+            a, b, c = models["orgA/name"], models["orgB/name"], models["orgC/name"]
+            self.assertTrue(a["live"])
+            self.assertTrue(a["is_active"])
+            self.assertTrue(a["profile_verified"])
+            self.assertEqual(a["runtime_state"], "running")
+            self.assertFalse(a["listed_in_gateway"])
+            self.assertFalse(b["live"])
+            self.assertFalse(b["is_active"])
+            self.assertTrue(b["listed_in_gateway"])
+            self.assertTrue(b["selected"])
+            self.assertEqual(b["runtime_state"], "listed")
+            self.assertFalse(c["live"])
+            self.assertTrue(c["verified_profile"])
+            self.assertFalse(c["profile_verified"])
+            self.assertEqual(c["runtime_state"], "on_demand")
+
+    def test_activation_goal_uses_saved_recipe_without_overriding_explicit_nondefault(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            model_dir = Path(tmp) / "orgA--name"
+            model_dir.mkdir(parents=True)
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            state = mgr._load_state()
+            state["model_recipes"] = {
+                "orgA/name": {
+                    "goal": "memory_saver",
+                    "techniques": ["rw_concurrency"],
+                    "updated_at": "2027-01-01T00:00:00Z",
+                },
+                "orgB/name": {
+                    "goal": "multi_agent",
+                    "techniques": [],
+                    "updated_at": "2027-01-01T00:00:00Z",
+                },
+            }
+            mgr._save_state(state)
+
+            with unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, {"preflight": {}, "engine_activated": False}, None),
+            ) as mock_post:
+                mgr.preflight_model("orgA/name", path=str(model_dir))
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "memory_saver")
+                mgr.preflight_model("orgA/name", path=str(model_dir), goal="solo_fast")
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "memory_saver")
+                mgr.preflight_model("orgA/name", path=str(model_dir), goal="long_context")
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "long_context")
+                mgr.preflight_model("orgC/name", path=str(model_dir))
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "solo_fast")
+                mgr.preflight_model("orgA/name-helper", path=str(model_dir))
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "solo_fast")
+
+                mgr.onboard_and_sync("orgA/name", path=str(model_dir))
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "memory_saver")
+                mgr.onboard_and_sync("orgA/name", path=str(model_dir), goal="long_context")
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "long_context")
+                mgr.onboard_and_sync("orgB/name", path=str(model_dir))
+                self.assertEqual(mock_post.call_args.args[1]["goal"], "multi_agent")
+
+    def test_restored_empty_recipe_and_different_running_model_stay_distinct(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_dir = root / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            state = mgr._load_state()
+            state.update(
+                {
+                    "active_model_id": "orgA/name",
+                    "active_techniques": ["rw_concurrency"],
+                    "model_recipes": {
+                        "orgA/name": {
+                            "goal": "solo_fast",
+                            "techniques": [],
+                            "updated_at": "2027-01-01T00:00:00Z",
+                        }
+                    },
+                }
+            )
+            mgr._save_state(state)
+            runtime = {
+                "ojasrun_online": True,
+                "backends": [],
+                "hardware": {"wired_limit_mb": 42000},
+                "lanes": {"enabled": True},
+                "kv_zip": {"enabled": True},
+                "runtime": {
+                    "engine_kind": "strata_poly",
+                    "state": "running_managed",
+                    "model": "orgB/name",
+                    "workload_goal": "long_context",
+                    "max_concurrent_requests": 2,
+                    "active_plan": {"dflash_enabled": True, "mtp_enabled": False},
+                    "restart_required": False,
+                },
+            }
+            active = mgr.active_endpoint(runtime)
+            self.assertEqual(active["model_id"], "orgA/name")
+            self.assertEqual(active["engine_model_id"], "orgB/name")
+            self.assertEqual(active["active_techniques"], ["goal:solo_fast"])
+            self.assertFalse(active["activation_matches_selected"])
+            self.assertFalse(active["engine_model_matches_selected"])
+
+            opt = mgr.get_optimization_state(runtime)
+            self.assertEqual(opt["selected_model_id"], "orgA/name")
+            self.assertEqual(opt["selected"]["goal"], "solo_fast")
+            self.assertEqual(opt["selected"]["techniques"], [])
+            self.assertTrue(opt["selected"]["from_saved_recipe"])
+            self.assertEqual(opt["applied"]["model_id"], "orgB/name")
+            self.assertEqual(opt["applied"]["goal"], "long_context")
+            self.assertFalse(opt["applied"]["matches_selected_model"])
+            self.assertFalse(opt["engine_model_matches_selected"])
+            techs = {t["id"]: t for t in opt["techniques"]}
+            # Engine-global settings are reported truthfully but never as active on selected.
+            for tid in ("rw_concurrency", "speculative_decoding", "priority_lanes", "auto_kvzip"):
+                self.assertFalse(techs[tid]["live_active"], tid)
+                self.assertFalse(techs[tid]["applies_to_selected_model"], tid)
+            self.assertEqual(techs["rw_concurrency"]["status"], "ready")
+            self.assertEqual(techs["auto_kvzip"]["status"], "read_only")
+            self.assertTrue(techs["auto_kvzip"]["engine_applied"])
+
+            # Switching selected models clears legacy global techniques instead of leaking them.
+            model_c = root / "orgC--name"
+            model_c.mkdir(parents=True)
+            discovered = [{
+                "id": "orgC/name",
+                "name": "name",
+                "source": "local_disk",
+                "path": str(model_c),
+                "live": False,
+                "base_url": None,
+            }]
+            with unittest.mock.patch.object(mgr, "discover_local_models", return_value=discovered), unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime", return_value=runtime
+            ):
+                mgr.select_model("orgC/name", path=str(model_c))
+            self.assertEqual(mgr._load_state()["active_techniques"], [])
+            self.assertEqual(mgr.active_endpoint(runtime)["active_techniques"], [])
 
     def test_collect_usage_dashboard_prefers_engine_v1_api(self):
         workspace = Path(__file__).resolve().parents[1]

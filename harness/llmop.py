@@ -140,6 +140,179 @@ VERIFIED_M5_PRO_BEFORE_AFTER: tuple[dict[str, Any], ...] = (
 )
 
 
+DEFAULT_WORKLOAD_GOAL = "solo_fast"
+CANONICAL_WORKLOAD_GOALS: tuple[str, ...] = (
+    "solo_fast",
+    "multi_agent",
+    "memory_saver",
+    "long_context",
+)
+DEFAULT_OPTIMIZATION_TECHNIQUES: tuple[str, ...] = (
+    "metal_wired_limit",
+    "priority_lanes",
+    "helper_offload",
+    "auto_kvzip",
+    "rw_concurrency",
+)
+# UI choices use plain labels; engine payloads always use canonical WorkloadGoal
+# literals. "Balanced" is the recommended baseline profile (solo_fast): OjasRun
+# has no "balanced" WorkloadGoal value.
+WORKLOAD_GOAL_OPTIONS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "solo_fast",
+        "label": "Maximum speed",
+        "engine_goal": "solo_fast",
+        "description": "Favor single-session interactive decode speed with concurrency 1.",
+        "runtime_effect": "saved_for_next_plan",
+    },
+    {
+        "id": "balanced",
+        "label": "Balanced",
+        "engine_goal": "solo_fast",
+        "recommended": True,
+        "description": "Recommended baseline profile. OjasRun has no separate balanced goal, so this saves the solo_fast goal.",
+        "runtime_effect": "saved_for_next_plan",
+    },
+    {
+        "id": "memory_saver",
+        "label": "Lower memory usage",
+        "engine_goal": "memory_saver",
+        "description": "Reduce concurrency/context pressure to keep more unified memory free.",
+        "runtime_effect": "saved_for_next_plan",
+    },
+    {
+        "id": "long_context",
+        "label": "Longer context",
+        "engine_goal": "long_context",
+        "description": "Prefer larger context limits over concurrent requests.",
+        "runtime_effect": "saved_for_next_plan",
+    },
+)
+_WORKLOAD_GOAL_ALIASES: dict[str, str] = {
+    "solo_fast": "solo_fast",
+    "maximum_speed": "solo_fast",
+    "maximum speed": "solo_fast",
+    "balanced": "solo_fast",
+    "balanced_baseline": "solo_fast",
+    "recommended_baseline": "solo_fast",
+    "recommended baseline": "solo_fast",
+    "multi_agent": "multi_agent",
+    "multi agent": "multi_agent",
+    "memory_saver": "memory_saver",
+    "lower_memory": "memory_saver",
+    "lower memory usage": "memory_saver",
+    "long_context": "long_context",
+    "longer_context": "long_context",
+    "longer context": "long_context",
+}
+
+
+def normalize_workload_goal(goal: str | None) -> str:
+    """Map UI goal labels/aliases to a canonical OjasRun WorkloadGoal value."""
+    if goal is None or not str(goal).strip():
+        return DEFAULT_WORKLOAD_GOAL
+    key = str(goal).strip().lower().replace("-", "_")
+    canonical = _WORKLOAD_GOAL_ALIASES.get(key) or _WORKLOAD_GOAL_ALIASES.get(key.replace("_", " "))
+    if canonical is None:
+        valid = ", ".join(CANONICAL_WORKLOAD_GOALS)
+        raise ValueError(f"Unsupported optimization goal '{goal}'. Expected one of: {valid}.")
+    return canonical
+
+
+def _model_id_aliases(model_id: str | None) -> set[str]:
+    raw = str(model_id or "").strip().lower()
+    if not raw:
+        return set()
+    return {raw}
+
+
+def _models_match(a: str | None, b: str | None) -> bool:
+    """Exact model identity match (case-insensitive, otherwise verbatim).
+
+    Only the exact fully-qualified id matches. Bare names never alias a
+    differently-qualified id, helper suffixes are never stripped, and
+    ``foo-helper`` never matches ``foo``.
+    """
+    if not a or not b:
+        return False
+    left = str(a).strip().lower()
+    right = str(b).strip().lower()
+    return bool(left and right and left == right)
+
+
+def _speculative_supported(ojas_online: bool, engine_kind: str, active_plan: Any) -> bool:
+    """Whether OjasRun exposes a runtime-editable draft-decoding knob for this plan."""
+    if not ojas_online:
+        return False
+    if engine_kind == "strata_poly":
+        return True
+    return isinstance(active_plan, dict) and (
+        "dflash_enabled" in active_plan or "mtp_enabled" in active_plan
+    )
+
+
+def _extract_engine_state(runtime: dict[str, Any] | None) -> dict[str, Any]:
+    """Describe what OjasRun reports as actually configured/running vs merely planned."""
+    runtime = runtime if isinstance(runtime, dict) else {}
+    online = runtime.get("ojasrun_online") is True
+    rt = runtime.get("runtime") if isinstance(runtime.get("runtime"), dict) else {}
+    state = str(rt.get("state") or ("unknown" if online else "offline"))
+    running = bool(online and state in ("running_managed", "running_external"))
+    plan = rt.get("active_plan") if isinstance(rt.get("active_plan"), dict) else {}
+    running_model = str(rt.get("model")).strip() if running and rt.get("model") else None
+    planned_model = str(plan.get("model_id")).strip() if plan.get("model_id") else None
+    return {
+        "online": online,
+        "state": state,
+        "running": running,
+        "model": running_model,
+        "planned_model": planned_model,
+        "engine_kind": str(rt.get("engine_kind") or "") or None,
+        "workload_goal": rt.get("workload_goal") or plan.get("goal"),
+        "plan_goal": plan.get("goal"),
+        "active_plan": plan or None,
+        "restart_required": bool(rt.get("restart_required") is True),
+        "configured": rt.get("configured"),
+        "last_error": rt.get("last_error"),
+        "max_concurrent_requests": rt.get("max_concurrent_requests"),
+        "paged_ssd_cache_enabled": rt.get("paged_ssd_cache_enabled"),
+    }
+
+
+def _normalize_harness_sync(raw: Any) -> dict[str, Any] | None:
+    """Normalize connector sync output so success is only claimed when every active sync passed."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        return {"ok": False, "synced_count": 0, "results": [], "error": "Invalid connector sync result."}
+    out = dict(raw)
+    results = out.get("results") if isinstance(out.get("results"), list) else []
+    skipped_count = sum(1 for r in results if isinstance(r, dict) and r.get("skipped"))
+    failed = [
+        r
+        for r in results
+        if isinstance(r, dict) and not r.get("ok") and not r.get("skipped")
+    ]
+    synced_count = out.get("synced_count")
+    if not isinstance(synced_count, int):
+        synced_count = sum(1 for r in results if isinstance(r, dict) and r.get("ok") and not r.get("skipped"))
+    error = out.get("error")
+    requested_ok = bool(out.get("ok"))
+    strict_ok = bool(requested_ok and not error and not failed and synced_count > 0)
+    out["ok"] = strict_ok
+    out["requested_ok"] = requested_ok
+    out["synced_count"] = synced_count
+    out["failed_count"] = len(failed)
+    out["skipped_count"] = skipped_count
+    out["partial"] = bool(requested_ok and (bool(failed) or skipped_count > 0))
+    if not strict_ok and not error:
+        if synced_count <= 0 and skipped_count > 0:
+            out["error"] = "No connected harnesses were synced; all were skipped."
+        elif synced_count <= 0:
+            out["error"] = "No connected harnesses were synced."
+    return out
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -862,6 +1035,8 @@ class LLMOpManager:
             "custom_model_dirs": [],
             "last_optimized_at": None,
             "active_techniques": [],
+            "model_recipes": {},
+            "last_activation": None,
         }
 
     def _load_state(self) -> dict[str, Any]:
@@ -874,6 +1049,10 @@ class LLMOpManager:
                     base["custom_model_dirs"] = []
                 if not isinstance(base.get("active_techniques"), list):
                     base["active_techniques"] = []
+                if not isinstance(base.get("model_recipes"), dict):
+                    base["model_recipes"] = {}
+                if not isinstance(base.get("last_activation"), dict):
+                    base["last_activation"] = None
                 return base
             return self._default_state()
 
@@ -888,46 +1067,138 @@ class LLMOpManager:
         source = (state.get("active_source") or "").strip()
         auto_selected = False
         serve_state = "none"
+        pending_reason: str | None = None
 
-        runtime = hw_runtime
-        if runtime is None and (not model_id or not base_url):
-            runtime = collect_hardware_and_runtime(self.ojasrun_base)
+        runtime = hw_runtime if hw_runtime is not None else collect_hardware_and_runtime(self.ojasrun_base)
+        engine = _extract_engine_state(runtime)
+        live_url: str | None = None
+        backend_live = False
+        engine_match = False
 
-        if not model_id and runtime is not None:
-            # Auto-detect the first live advertised model without fabricating a default
+        if not model_id:
+            # Auto-detect the first actually-reachable backend model (never /v1/models listing)
             for backend in runtime.get("backends", []):
                 if backend.get("reachable") and backend.get("models"):
                     model_id = str(backend["models"][0])
                     base_url = str(backend.get("base_url") or f"{self.ojasrun_base}/v1")
                     source = "live_server"
                     auto_selected = True
+                    live_url = base_url
+                    backend_live = True
                     serve_state = "serving"
                     break
-        elif model_id:
-            if runtime is not None:
-                live_url = None
-                for backend in runtime.get("backends", []):
-                    if backend.get("reachable") and model_id in (backend.get("models") or []):
-                        live_url = str(backend.get("base_url") or "")
-                        break
-                serve_state = "serving" if live_url else "pending_serve"
+            if not model_id and engine["running"] and engine.get("model"):
+                model_id = str(engine["model"])
+                base_url = f"{self.ojasrun_base}/v1"
+                source = "ojasrun"
+                auto_selected = True
+                engine_match = True
+                serve_state = "serving"
+        else:
+            for backend in runtime.get("backends", []):
+                if backend.get("reachable") and any(
+                    _models_match(model_id, str(m)) for m in (backend.get("models") or [])
+                ):
+                    live_url = str(backend.get("base_url") or "")
+                    backend_live = True
+                    break
+            engine_match = bool(engine["running"] and _models_match(engine.get("model"), model_id))
+            confirmed = bool(backend_live or engine_match)
+            if confirmed:
+                serve_state = "serving"
                 if live_url and not base_url:
                     base_url = live_url
             else:
-                serve_state = "serving" if base_url else "pending_serve"
+                serve_state = "pending_serve"
+                if not engine["online"]:
+                    pending_reason = "engine_offline"
+                elif engine["running"] and engine.get("model") and not _models_match(engine.get("model"), model_id):
+                    pending_reason = "different_model_running"
+                elif engine["state"] == "stopped":
+                    pending_reason = "engine_stopped"
+                else:
+                    pending_reason = "selected_not_running"
 
         if not base_url and model_id:
             base_url = f"{self.ojasrun_base}/v1"
 
+        activation = state.get("last_activation") if isinstance(state.get("last_activation"), dict) else None
+        recipe = self._recipe_for_model(state, model_id) if model_id else None
+        restart_required = bool(engine["restart_required"] and serve_state == "serving")
+        # A saved per-model recipe (including an intentionally empty restore-defaults
+        # recipe) is authoritative. Legacy global active_techniques only apply to the
+        # state's active model and never leak across models.
+        if recipe is not None:
+            active_techniques = list(recipe.get("techniques") or [])
+        elif _models_match(state.get("active_model_id"), model_id):
+            active_techniques = list(state.get("active_techniques") or [])
+        else:
+            active_techniques = []
+        if recipe and recipe.get("goal"):
+            active_techniques = [f"goal:{recipe.get('goal')}"] + active_techniques
         return {
             "model_id": model_id,
             "base_url": base_url or f"{self.ojasrun_base}/v1",
             "source": source or ("ojasrun" if model_id else "unselected"),
             "serve_state": serve_state,
             "auto_selected": auto_selected,
-            "last_optimized_at": state.get("last_optimized_at"),
-            "active_techniques": list(state.get("active_techniques", [])),
+            "last_optimized_at": state.get("last_optimized_at") if _models_match(model_id, state.get("active_model_id")) else (recipe or {}).get("updated_at"),
+            "active_techniques": active_techniques,
+            "selected_model_id": model_id or None,
+            "engine_model_id": engine.get("model"),
+            "engine_state": engine["state"],
+            "engine_running": engine["running"],
+            "engine_kind": engine.get("engine_kind"),
+            "engine_active": bool(model_id and (backend_live or engine_match)),
+            "engine_serving_confirmed": bool(model_id and serve_state == "serving"),
+            "pending_application": bool(model_id and (serve_state != "serving" or restart_required)),
+            "pending_reason": "restart_required" if restart_required else pending_reason,
+            "restart_required": restart_required,
+            "engine_goal": engine.get("workload_goal"),
+            "model_goal": (recipe or {}).get("goal"),
+            "activation_id": (activation or {}).get("activation_id"),
+            "activation_model_id": (activation or {}).get("model_id"),
+            "activation_matches_selected": bool(
+                activation
+                and activation.get("activation_id")
+                and model_id
+                and _models_match(activation.get("model_id"), model_id)
+                and serve_state == "serving"
+            ),
+            "engine_model_matches_selected": bool(
+                model_id and engine.get("model") and _models_match(engine.get("model"), model_id)
+            ),
+            "last_activation": activation,
         }
+
+    @staticmethod
+    def _recipe_for_model(state: dict[str, Any], model_id: str | None) -> dict[str, Any] | None:
+        recipes = state.get("model_recipes") if isinstance(state.get("model_recipes"), dict) else {}
+        if not model_id:
+            return None
+        direct = recipes.get(model_id)
+        if isinstance(direct, dict):
+            return direct
+        for key, value in recipes.items():
+            if isinstance(value, dict) and _models_match(key, model_id):
+                return value
+        return None
+
+    def _resolve_activation_goal(self, model_id: str | None, goal: str | None = None) -> str:
+        """Use an explicit non-default goal, else the model's saved recipe goal.
+
+        Setup callers pass the historical default ``solo_fast`` when they have no
+        explicit override. In that case an existing per-model recipe goal wins so
+        preflight and activation stay aligned with the saved optimization profile.
+        """
+        raw = str(goal).strip() if goal is not None else ""
+        normalized = normalize_workload_goal(raw) if raw else ""
+        if normalized and normalized != DEFAULT_WORKLOAD_GOAL:
+            return normalized
+        recipe = self._recipe_for_model(self._load_state(), model_id)
+        if isinstance(recipe, dict) and recipe.get("goal"):
+            return normalize_workload_goal(str(recipe.get("goal")))
+        return normalized or DEFAULT_WORKLOAD_GOAL
 
     def select_model(self, model_id: str, *, path: str | None = None, base_url: str | None = None) -> dict[str, Any]:
         cleaned = str(model_id or "").strip()
@@ -936,7 +1207,7 @@ class LLMOpManager:
 
         hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
         discovered = self.discover_local_models(hw_runtime)
-        matched = next((m for m in discovered if m["id"] == cleaned or m["name"] == cleaned), None)
+        matched = next((m for m in discovered if _models_match(m.get("id"), cleaned)), None)
         if matched is None:
             raise ValueError(
                 f"Model '{cleaned}' was not found in local disk, Hugging Face cache, or live servers. "
@@ -945,6 +1216,8 @@ class LLMOpManager:
 
         with path_lock(self.state_path):
             state = self._load_state()
+            if state.get("active_model_id") and not _models_match(state.get("active_model_id"), matched["id"]):
+                state["active_techniques"] = []
             state["active_model_id"] = matched["id"]
             state["active_model_path"] = str(path or matched.get("path") or "") or None
             state["active_source"] = matched.get("source") or "local_disk"
@@ -985,7 +1258,9 @@ class LLMOpManager:
                     return snaps[0].resolve()
         return resolved
 
-    def serve_model(self, model_id: str, *, path: str | None = None, verify: bool = False) -> dict[str, Any]:
+    def serve_model(
+        self, model_id: str, *, path: str | None = None, verify: bool = False, goal: str = "multi_agent"
+    ) -> dict[str, Any]:
         """Load/onboard a local or cached model into OjasRun so it can be benchmarked live."""
         cleaned = str(model_id or "").strip()
         if not cleaned:
@@ -993,7 +1268,7 @@ class LLMOpManager:
 
         hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
         discovered = self.discover_local_models(hw_runtime)
-        matched = next((m for m in discovered if m["id"] == cleaned or m["name"] == cleaned), None)
+        matched = next((m for m in discovered if _models_match(m.get("id"), cleaned)), None)
         if matched is None:
             raise ValueError(
                 f"Model '{cleaned}' was not found in local disk, Hugging Face cache, or live servers."
@@ -1002,6 +1277,8 @@ class LLMOpManager:
         if matched.get("live"):
             with path_lock(self.state_path):
                 state = self._load_state()
+                if state.get("active_model_id") and not _models_match(state.get("active_model_id"), matched["id"]):
+                    state["active_techniques"] = []
                 state["active_model_id"] = matched["id"]
                 state["active_base_url"] = validate_loopback_url(str(matched.get("base_url") or f"{self.ojasrun_base}/v1"))
                 state["active_source"] = matched.get("source") or "live_server"
@@ -1037,12 +1314,13 @@ class LLMOpManager:
             }
 
         resolved_path = self._resolve_onboard_path(raw_path)
+        chosen_goal = normalize_workload_goal(goal)
         ctrl_headers = _ojasrun_control_headers(self.ojasrun_base)
         code, data, err = _loopback_post_json(
             f"{self.ojasrun_base}/api/plan/execute",
             {
                 "local_path": str(resolved_path),
-                "goal": "multi_agent",
+                "goal": chosen_goal,
                 "verify": bool(verify),
             },
             headers=ctrl_headers,
@@ -1060,30 +1338,40 @@ class LLMOpManager:
                 headers=ctrl_headers,
                 timeout=120.0,
             )
-        ok = code == 200
         refreshed_rt = collect_hardware_and_runtime(self.ojasrun_base)
+        response_runtime = data.get("runtime") if isinstance(data, dict) and isinstance(data.get("runtime"), dict) else {}
+        response_running = bool(
+            response_runtime.get("state") in ("running_managed", "running_external")
+            and response_runtime.get("model")
+            and _models_match(str(response_runtime.get("model")), matched["id"])
+        )
+        refreshed_engine = _extract_engine_state(refreshed_rt)
+        refreshed_running = bool(
+            refreshed_engine["running"] and _models_match(refreshed_engine.get("model"), matched["id"])
+        )
         live_url: str | None = None
+        backend_confirmed = False
         for backend in refreshed_rt.get("backends", []):
-            if backend.get("reachable"):
-                models_list = [str(m) for m in (backend.get("models") or [])]
-                if matched["id"] in models_list or matched["name"] in models_list:
-                    live_url = str(backend.get("base_url") or "")
-                    break
-        if live_url is None:
-            refreshed_rt_info = refreshed_rt.get("runtime") or {}
-            if (
-                isinstance(refreshed_rt_info, dict)
-                and refreshed_rt_info.get("state") in ("running_managed", "running_external")
-                and refreshed_rt_info.get("model") in (matched["id"], matched["name"])
+            if backend.get("reachable") and any(
+                _models_match(str(m), matched["id"]) for m in (backend.get("models") or [])
             ):
-                live_url = f"{self.ojasrun_base}/v1"
-        if ok and not live_url:
+                live_url = str(backend.get("base_url") or "")
+                backend_confirmed = True
+                break
+        if live_url is None and response_running:
             live_url = f"{self.ojasrun_base}/v1"
+        if live_url is None and refreshed_running:
+            live_url = f"{self.ojasrun_base}/v1"
+        confirmed = bool(code == 200 and (response_running or refreshed_running or backend_confirmed))
+        ok = confirmed
 
         served_id: str | None = None
-        if isinstance(data, dict):
+        if response_running:
+            served_id = str(response_runtime.get("model"))
+        elif refreshed_running:
+            served_id = str(refreshed_engine.get("model"))
+        if served_id is None and isinstance(data, dict):
             for candidate in (
-                (data.get("runtime") or {}).get("model") if isinstance(data.get("runtime"), dict) else None,
                 (data.get("plan") or {}).get("model_id") if isinstance(data.get("plan"), dict) else None,
                 (data.get("profile") or {}).get("model_id") if isinstance(data.get("profile"), dict) else None,
             ):
@@ -1092,34 +1380,54 @@ class LLMOpManager:
                     break
         if served_id is None:
             rt_info = refreshed_rt.get("runtime") or {}
-            if isinstance(rt_info, dict) and isinstance(rt_info.get("model"), str):
+            if isinstance(rt_info, dict) and isinstance(rt_info.get("model"), str) and refreshed_engine["running"]:
                 served_id = rt_info["model"]
-        canonical_id = served_id if (ok and served_id in (matched["id"], matched["name"])) else matched["id"]
+        canonical_id = (
+            served_id
+            if (confirmed and served_id and _models_match(served_id, matched["id"]))
+            else matched["id"]
+        )
 
-        with path_lock(self.state_path):
-            state = self._load_state()
-            state["active_model_id"] = canonical_id
-            state["active_model_path"] = str(resolved_path)
-            if ok:
+        if ok:
+            with path_lock(self.state_path):
+                state = self._load_state()
+                if state.get("active_model_id") and not _models_match(state.get("active_model_id"), canonical_id):
+                    state["active_techniques"] = []
+                state["active_model_id"] = canonical_id
+                state["active_model_path"] = str(resolved_path)
                 state["active_base_url"] = validate_loopback_url(live_url or f"{self.ojasrun_base}/v1")
                 state["active_source"] = "ojasrun"
-            self._save_state(state)
+                if isinstance(data, dict) and data.get("activation_id"):
+                    state["last_activation"] = {
+                        "activation_id": data.get("activation_id"),
+                        "model_id": canonical_id,
+                        "activated_at": _now_iso(),
+                        "engine_activated": True,
+                        "source": "serve_model",
+                    }
+                self._save_state(state)
 
         detail_msg: str | None = None
         if isinstance(data, dict) and data.get("detail"):
             detail_msg = redact_secrets(str(data["detail"])[:220])
-        error_msg = None if ok else (detail_msg or err or f"OjasRun returned HTTP {code}")
+        if ok:
+            error_msg = None
+        elif code == 200 and not confirmed:
+            error_msg = "OjasRun accepted the request but did not confirm the model is running; live state pending."
+        else:
+            error_msg = detail_msg or err or f"OjasRun returned HTTP {code}"
         self.audit.log(
             "llmop.model_serve",
             outcome="ok" if ok else "failed",
             target=matched["id"],
-            details={"status_code": code, "live_url": live_url, "error": error_msg},
+            details={"status_code": code, "live_url": live_url, "confirmed": confirmed, "error": error_msg},
         )
         return {
             "ok": ok,
             "already_live": False,
-            "serve_state": "serving" if (ok or live_url) else "pending_serve",
-            "message": f"Loaded {matched['name']} into OjasRun." if ok else None,
+            "confirmed": confirmed,
+            "serve_state": "serving" if confirmed else "pending_serve",
+            "message": f"Loaded {matched['name']} into OjasRun." if confirmed else None,
             "error": error_msg,
             "active": self.active_endpoint(refreshed_rt),
         }
@@ -1144,9 +1452,10 @@ class LLMOpManager:
         if not cleaned:
             raise ValueError("model_id is required")
         target = str(self._resolve_onboard_path(path)) if path else cleaned
+        chosen_goal = self._resolve_activation_goal(cleaned, goal)
         code, data, err = _loopback_post_json(
             f"{self.ojasrun_base}/api/v1/preflight",
-            {"target": target, "goal": goal},
+            {"target": target, "goal": chosen_goal},
             headers=_ojasrun_control_headers(self.ojasrun_base),
             timeout=10.0,
         )
@@ -1175,14 +1484,15 @@ class LLMOpManager:
         raw_path = path
         if not raw_path:
             discovered = self.discover_local_models()
-            matched = next((m for m in discovered if m["id"] == cleaned or m["name"] == cleaned), None)
+            matched = next((m for m in discovered if _models_match(m.get("id"), cleaned)), None)
             if matched and matched.get("path"):
                 raw_path = str(matched["path"])
         target = str(self._resolve_onboard_path(raw_path)) if raw_path else cleaned
+        chosen_goal = self._resolve_activation_goal(cleaned, goal)
         payload: dict[str, Any] = {
             "local_path": target if raw_path else None,
             "target": None if raw_path else cleaned,
-            "goal": goal,
+            "goal": chosen_goal,
             "verify": bool(verify),
             "force": bool(force),
             "force_verify": bool(force_verify),
@@ -1196,7 +1506,7 @@ class LLMOpManager:
         )
         if code == 404:
             # Older OjasRun install fallback
-            return self.serve_model(cleaned, path=raw_path, verify=verify)
+            return self.serve_model(cleaned, path=raw_path, verify=verify, goal=chosen_goal)
         if code != 200 or not isinstance(data, dict):
             msg = (data.get("detail") if isinstance(data, dict) else None) or err or f"HTTP {code}"
             return {
@@ -1209,18 +1519,33 @@ class LLMOpManager:
         engine_activated = bool(data.get("engine_activated"))
         desc = data.get("provider_descriptor") if isinstance(data.get("provider_descriptor"), dict) else None
         if engine_activated and desc and desc.get("active_model"):
+            active_model_id = str(desc["active_model"])
             with path_lock(self.state_path):
                 state = self._load_state()
-                state["active_model_id"] = str(desc["active_model"])
+                if state.get("active_model_id") and not _models_match(state.get("active_model_id"), active_model_id):
+                    state["active_techniques"] = []
+                state["active_model_id"] = active_model_id
                 state["active_base_url"] = validate_loopback_url(str(desc.get("openai_base_url") or f"{self.ojasrun_base}/v1"))
                 state["active_source"] = "ojasrun"
+                state["last_activation"] = {
+                    "activation_id": data.get("activation_id"),
+                    "model_id": active_model_id,
+                    "requested_model_id": cleaned,
+                    "goal": chosen_goal,
+                    "activated_at": _now_iso(),
+                    "engine_activated": True,
+                    "source": "onboard_and_sync",
+                }
                 self._save_state(state)
         harness_sync = None
         if engine_activated and connectors is not None and hasattr(connectors, "sync_all_connected"):
             try:
-                harness_sync = connectors.sync_all_connected(desc)
+                harness_sync = _normalize_harness_sync(connectors.sync_all_connected(desc))
             except Exception as exc:
-                harness_sync = {"ok": False, "synced_count": 0, "results": [], "error": redact_secrets(str(exc))}
+                harness_sync = _normalize_harness_sync(
+                    {"ok": False, "synced_count": 0, "results": [], "error": redact_secrets(str(exc))}
+                )
+        activation = data.get("activation") if isinstance(data.get("activation"), dict) else None
         self.audit.log(
             "llmop.onboard_and_sync",
             outcome="ok" if engine_activated else "failed",
@@ -1230,12 +1555,22 @@ class LLMOpManager:
                 "engine_activated": engine_activated,
                 "recovery_state": data.get("recovery_state"),
                 "harness_synced": (harness_sync or {}).get("synced_count") if harness_sync else None,
+                "harness_sync_ok": (harness_sync or {}).get("ok") if harness_sync else None,
             },
         )
+        activation_id = data.get("activation_id")
         return {
             **data,
             "ok": engine_activated,
+            "engine_activated": engine_activated,
+            "activation_id": activation_id,
             "harness_sync": harness_sync,
+            "harness_sync_ok": bool((harness_sync or {}).get("ok")) if harness_sync else None,
+            "harness_sync_state": (
+                "synced"
+                if harness_sync and harness_sync.get("ok")
+                else ("partial" if harness_sync and harness_sync.get("partial") else ("failed" if harness_sync else None))
+            ),
         }
 
     def add_model_dir(self, folder: str) -> dict[str, Any]:
@@ -1263,36 +1598,41 @@ class LLMOpManager:
             else (round(total_ram * 0.85, 1) if isinstance(total_ram, (int, float)) else None)
         )
 
-        # Collect currently live served models
+        # Collect currently live served models. Only reachable backends and an
+        # authoritatively running engine model count as running; `/v1/models`
+        # listing is tracked separately as `listed_in_gateway`.
+        engine = _extract_engine_state(runtime)
         live_map: dict[str, str] = {}
         for backend in runtime.get("backends", []):
             if backend.get("reachable"):
                 for model_name in backend.get("models", []):
                     live_map[model_name] = backend.get("base_url", "")
+        if engine["running"] and engine.get("model"):
+            live_map.setdefault(str(engine["model"]), f"{self.ojasrun_base}/v1")
+        listed_ids: set[str] = set()
         code, ojas_models, _ = _loopback_get_json(f"{self.ojasrun_base}/v1/models", timeout=0.8)
         if code == 200 and isinstance(ojas_models, dict):
             for entry in ojas_models.get("data", []):
                 mid = str(entry.get("id", "")) if isinstance(entry, dict) else ""
                 if mid and not mid.startswith("ojasrun/"):
-                    live_map.setdefault(mid, f"{self.ojasrun_base}/v1")
-        rt_info = runtime.get("runtime") or {}
-        if (
-            isinstance(rt_info, dict)
-            and rt_info.get("state") in ("running_managed", "running_external")
-            and rt_info.get("model")
-        ):
-            live_map.setdefault(str(rt_info["model"]), f"{self.ojasrun_base}/v1")
+                    listed_ids.add(mid)
+        runtime_model = str(engine.get("model") or "") or None
 
         # Collect saved OjasRun Engine profiles so UI shows Running / On demand / Not optimized
         profiles_by_id: dict[str, dict[str, Any]] = {}
         if runtime.get("ojasrun_online"):
             for prof in self.fetch_engine_profiles():
-                pid = str(prof.get("model_id") or "").lower()
+                pid = str(prof.get("model_id") or "").strip().lower()
                 if pid:
                     profiles_by_id[pid] = prof
-                    profiles_by_id[pid.rsplit("/", 1)[-1]] = prof
 
-        active_id = self._load_state().get("active_model_id")
+        discovery_state = self._load_state()
+        saved_active_id = discovery_state.get("active_model_id")
+        activation_info = (
+            discovery_state.get("last_activation")
+            if isinstance(discovery_state.get("last_activation"), dict)
+            else None
+        )
         models: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         seen_paths: set[str] = set()
@@ -1308,8 +1648,7 @@ class LLMOpManager:
             served_url: str | None = None,
         ) -> None:
             key_id = model_id.lower()
-            key_name = name.lower()
-            if key_id in seen_ids or key_name in seen_ids:
+            if key_id in seen_ids:
                 return
             resolved_key: str | None = None
             if path:
@@ -1320,16 +1659,30 @@ class LLMOpManager:
                 if resolved_key in seen_paths:
                     return
             seen_ids.add(key_id)
-            seen_ids.add(key_name)
             if resolved_key:
                 seen_paths.add(resolved_key)
             fmt, quant = _detect_format_and_quant(f"{model_id} {path or ''}", path=path)
             fit_code, fit_label = estimate_fit_for_ram(size_gb, budget_gb)
-            prof = profiles_by_id.get(key_id) or profiles_by_id.get(key_name)
-            rt_state = (
-                "running"
-                if served_url is not None
-                else ("on_demand" if prof else "stopped")
+            prof = profiles_by_id.get(key_id)
+            is_running = served_url is not None
+            profile_verified = bool(prof and prof.get("verified"))
+            is_listed = any(_models_match(model_id, listed) for listed in listed_ids)
+            if is_running:
+                rt_state = "running"
+            elif profile_verified:
+                rt_state = "verified"
+            elif prof:
+                rt_state = "on_demand"
+            elif is_listed:
+                rt_state = "listed"
+            else:
+                rt_state = "stopped"
+            is_active = bool(runtime_model and _models_match(model_id, runtime_model))
+            model_recipe = self._recipe_for_model(discovery_state, model_id) or {}
+            model_activation = (
+                activation_info
+                if activation_info and _models_match(activation_info.get("model_id"), model_id)
+                else None
             )
             models.append(
                 {
@@ -1343,18 +1696,28 @@ class LLMOpManager:
                     "size_truncated": size_truncated,
                     "fit": fit_code,
                     "fit_label": fit_label,
-                    "live": served_url is not None,
+                    "live": is_running,
                     "base_url": served_url,
-                    "is_active": bool(
-                        active_id
-                        and (
-                            model_id == active_id
-                            or name == active_id
-                            or active_id.rsplit("/", 1)[-1] == name
-                        )
+                    "is_active": is_active,
+                    "selected": bool(saved_active_id and _models_match(model_id, saved_active_id)),
+                    "listed_in_gateway": is_listed,
+                    "active_model_id": runtime_model,
+                    "engine_running_model_id": runtime_model,
+                    "activation": model_activation,
+                    "model_goal": model_recipe.get("goal"),
+                    "model_recipe": (
+                        {
+                            "goal": model_recipe.get("goal"),
+                            "techniques": list(model_recipe.get("techniques") or []),
+                            "updated_at": model_recipe.get("updated_at"),
+                            "saved_only": bool(model_recipe.get("saved_only", False)),
+                        }
+                        if model_recipe
+                        else None
                     ),
                     "dflash_available": bool(path and _dir_has_dflash2(path)),
-                    "profile_verified": bool(prof and prof.get("verified")),
+                    "profile_verified": profile_verified,
+                    "verified_profile": bool(prof),
                     "runtime_state": rt_state,
                     "capabilities": (prof.get("capabilities") if prof else None),
                 }
@@ -1392,7 +1755,7 @@ class LLMOpManager:
                     path=str(entry.resolve()) if entry.is_symlink() else str(entry),
                     size_gb=size_gb,
                     size_truncated=truncated,
-                    served_url=live_map.get(repo_id.split("/")[-1]),
+                    served_url=live_map.get(repo_id),
                 )
 
         # 3) Local inference lab model directories + user-added dirs
@@ -1480,7 +1843,16 @@ class LLMOpManager:
 
     # --- Hugging Face Hub Search ---
 
-    def search_huggingface(self, query: str = "", category: str = "mlx", limit: int = 16) -> dict[str, Any]:
+    def search_huggingface(
+        self,
+        query: str = "",
+        category: str = "mlx",
+        limit: int = 16,
+        *,
+        format_filter: str | None = None,
+        quantization_filter: str | None = None,
+        task_filter: str | None = None,
+    ) -> dict[str, Any]:
         hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
         hw = hw_runtime.get("hardware", {})
         wired_mb = hw.get("wired_limit_mb")
@@ -1490,6 +1862,10 @@ class LLMOpManager:
             if isinstance(wired_mb, int) and wired_mb > 0
             else (round(total_ram * 0.85, 1) if isinstance(total_ram, (int, float)) else None)
         )
+        try:
+            disk_available_gb = round(shutil.disk_usage(Path.home()).free / (1024**3), 2)
+        except OSError:
+            disk_available_gb = None
 
         q = (query or "").strip()
         if not q:
@@ -1523,8 +1899,27 @@ class LLMOpManager:
                 "error": f"Could not reach Hugging Face Hub: {redact_secrets(str(exc)[:180])}",
                 "hf_cli_available": _find_hf_cli() is not None,
                 "results": [],
+                "disk_available_gb": disk_available_gb,
             }
 
+        # Read local model identities without changing any settings or downloads.
+        # Match exact fully-qualified ids only: orgA/name is never orgB/name or bare name.
+        local_ids: set[str] = set()
+        try:
+            for model in self.discover_local_models(hw_runtime):
+                model_id = model.get("id")
+                if model_id:
+                    local_ids.add(str(model_id).strip().lower())
+        except Exception:
+            local_ids = set()
+
+        def _already_downloaded(repo_id: str) -> bool:
+            rid = str(repo_id or "").strip().lower()
+            return bool(rid and rid in local_ids)
+
+        fm = (format_filter or "").strip().lower()
+        qm = (quantization_filter or "").strip().lower()
+        tm = (task_filter or "").strip().lower()
         results: list[dict[str, Any]] = []
         if isinstance(raw, list):
             for item in raw:
@@ -1534,20 +1929,52 @@ class LLMOpManager:
                 if not repo_id or "/" not in repo_id:
                     continue
                 fmt, quant = _detect_format_and_quant(repo_id)
+                pipeline = item.get("pipeline_tag")
+                if fm and fmt.lower() != fm:
+                    continue
+                if qm and (quant or "").lower() != qm:
+                    continue
+                if tm and str(pipeline or "").lower() != tm:
+                    continue
                 est_gb = _estimate_gb_from_repo_name(repo_id)
                 fit_code, fit_label = estimate_fit_for_ram(est_gb, budget_gb)
+                estimated_memory_gb = round(est_gb * 1.15, 2) if isinstance(est_gb, (int, float)) else None
+                limitations: list[str] = []
+                compatibility = "compatible"
+                if fmt not in ("MLX", "GGUF"):
+                    compatibility = "unsupported"
+                    limitations.append("Only MLX and GGUF local model formats are supported by OjasRun.")
+                elif fit_code == "too_large":
+                    compatibility = "limited"
+                    limitations.append("Estimated weights exceed the local memory budget.")
+                elif fit_code == "tight":
+                    compatibility = "limited"
+                    limitations.append("Estimated weights fit tightly; concurrent requests or long context may swap.")
+                if disk_available_gb is not None and isinstance(est_gb, (int, float)) and est_gb > disk_available_gb:
+                    limitations.append("Estimated download exceeds currently available disk space.")
+                already = _already_downloaded(repo_id)
+                hf_cli = _find_hf_cli() is not None
                 results.append(
                     {
                         "repo_id": repo_id,
                         "downloads": int(item.get("downloads") or 0),
                         "likes": int(item.get("likes") or 0),
-                        "pipeline_tag": item.get("pipeline_tag"),
+                        "pipeline_tag": pipeline,
                         "format": fmt,
                         "quantization": quant,
                         "estimated_size_gb": est_gb,
                         "size_estimated": True,
+                        "disk_required_gb": est_gb,
+                        "disk_available_gb": disk_available_gb,
+                        "estimated_memory_gb": estimated_memory_gb,
                         "fit": fit_code,
                         "fit_label": fit_label,
+                        "compatibility": compatibility,
+                        "compatibility_limitations": limitations,
+                        "already_downloaded": already,
+                        "resumable": bool(hf_cli),
+                        "action": "download_and_optimize",
+                        "secondary_action": "download_only",
                         "last_modified": item.get("lastModified"),
                     }
                 )
@@ -1555,7 +1982,9 @@ class LLMOpManager:
             "ok": True,
             "offline": False,
             "query": q,
+            "category": category,
             "hf_cli_available": _find_hf_cli() is not None,
+            "disk_available_gb": disk_available_gb,
             "results": results,
         }
 
@@ -1568,115 +1997,289 @@ class LLMOpManager:
         lanes = runtime.get("lanes") or {}
         kv_zip = runtime.get("kv_zip") or {}
         rt_cfg = runtime.get("runtime") or {}
-        enabled_set = set(state.get("active_techniques", []))
-        wired_ok = hw.get("wired_limit_ok") is True
         ojas_online = runtime.get("ojasrun_online") is True
-        active_plan = rt_cfg.get("active_plan")
+        engine = _extract_engine_state(runtime)
+        active = self.active_endpoint(runtime)
+        selected_model = active.get("model_id") or state.get("active_model_id")
+        recipe = self._recipe_for_model(state, selected_model)
+        recipe_present = recipe is not None
+        recipe = recipe or {}
+        if recipe_present:
+            selected_set = set(recipe.get("techniques") or [])
+        elif selected_model and _models_match(state.get("active_model_id"), selected_model):
+            selected_set = set(state.get("active_techniques") or [])
+        else:
+            selected_set = set()
+        engine_goal = rt_cfg.get("workload_goal") or (rt_cfg.get("active_plan") or {}).get("goal")
+        engine_model = engine.get("model")
+        engine_matches_selected = bool(
+            selected_model and engine_model and _models_match(engine_model, selected_model)
+        )
+        engine_model_differs = bool(
+            selected_model and engine_model and not engine_matches_selected
+        )
+        if recipe.get("goal"):
+            selected_goal = normalize_workload_goal(str(recipe.get("goal")))
+        elif engine_matches_selected and engine_goal:
+            selected_goal = normalize_workload_goal(str(engine_goal))
+        else:
+            selected_goal = DEFAULT_WORKLOAD_GOAL
+        wired_ok = hw.get("wired_limit_ok") is True
+        active_plan = rt_cfg.get("active_plan") if isinstance(rt_cfg.get("active_plan"), dict) else None
         engine_kind = str(rt_cfg.get("engine_kind") or "")
+        restart_required = bool(rt_cfg.get("restart_required") is True)
         max_conc = rt_cfg.get("max_concurrent_requests")
-        rw_live = bool(ojas_online and isinstance(max_conc, int) and max_conc >= 2)
+        rw_live = bool(
+            ojas_online and isinstance(max_conc, int) and max_conc >= 2 and not restart_required
+        )
         helper_live = any(
             b.get("reachable") and any("1.7b" in m.lower() or "helper" in m.lower() for m in b.get("models", []))
             for b in runtime.get("backends", [])
         )
+        plan_live = bool(active_plan.get("dflash_enabled") or active_plan.get("mtp_enabled")) if active_plan else False
+        spec_supported = _speculative_supported(ojas_online, engine_kind, active_plan)
+        spec_live = bool(plan_live and not restart_required)
 
         def _tech(
             tid: str,
             name: str,
             description: str,
             benefit: str,
-            live_active: bool,
-            offline_status: str = "ready",
+            *,
+            engine_applied: bool,
+            editable: bool,
+            supported: bool,
+            engine_effect: str,
+            engine_note: str,
+            selected: bool | None = None,
+            saved_preference: bool = False,
+            engine_value: Any = None,
+            status_override: str | None = None,
         ) -> dict[str, Any]:
-            enabled = tid in enabled_set
-            if enabled and live_active:
-                status = "active"
-            elif enabled:
-                status = "configured"
-            elif live_active:
-                status = "ready"
+            chosen = bool(selected) if selected is not None else False
+            # Engine-reported config is global to the running engine. Never report it
+            # as live/applied for a selected model that is not the running model.
+            applied_for_selected = bool(engine_applied and not engine_model_differs)
+            if status_override:
+                status = status_override
+            elif not supported:
+                status = "unsupported"
+            elif editable:
+                if chosen and restart_required:
+                    status = "pending_restart"
+                elif chosen and applied_for_selected:
+                    status = "active"
+                elif chosen:
+                    status = "configured"
+                elif applied_for_selected:
+                    status = "ready"
+                else:
+                    status = "ready" if ojas_online else "unavailable"
             else:
-                status = offline_status
+                status = "active" if applied_for_selected else "read_only"
             return {
                 "id": tid,
                 "name": name,
                 "description": description,
                 "status": status,
-                "live_active": live_active,
+                "live_active": applied_for_selected,
                 "benefit": benefit,
-                "enabled": enabled,
+                "enabled": bool(applied_for_selected if not editable else chosen),
+                "selected": chosen,
+                "editable": editable,
+                "supported": supported,
+                "read_only": not editable,
+                "saved_preference": saved_preference,
+                "engine_applied": bool(engine_applied),
+                "applies_to_selected_model": not engine_model_differs,
+                "engine_effect": engine_effect,
+                "engine_note": engine_note,
+                "engine_value": engine_value,
             }
 
-        plan_live = bool(active_plan.get("dflash_enabled") or active_plan.get("mtp_enabled")) if isinstance(active_plan, dict) else False
-        if engine_kind == "strata_poly":
-            # strata-poly only reports DFlash-2 truthfully via its active plan; never infer from auto_load.
-            spec_live = plan_live
-        else:
-            spec_live = plan_live if isinstance(active_plan, dict) and active_plan else bool(ojas_online and rt_cfg.get("auto_load") is True)
         techniques = [
             _tech(
                 "metal_wired_limit",
                 "Metal GPU wired limit",
                 "Raises iogpu.wired_limit_mb so large quantized weights and long KV stay pinned in unified GPU memory without swap thrashing.",
                 "+10 GB GPU headroom on 48 GB Macs",
-                wired_ok,
-                offline_status="requires_sudo",
+                engine_applied=wired_ok,
+                editable=False,
+                supported=True,
+                saved_preference=True,
+                engine_effect="Host-level macOS GPU wired memory limit (separate privileged control).",
+                engine_note="Managed by the dedicated Raise button; recipe toggles do not change macOS sysctl.",
+                engine_value=hw.get("wired_limit_mb"),
+                status_override="active" if wired_ok else "requires_sudo",
             ),
             _tech(
                 "speculative_decoding",
                 "Speculative decoding & chunked prefill",
                 "DFlash-2 drafter acceleration for strata-poly, or DFlash-2 / MTP draft acceleration with chunked prefill for other engines.",
-                "Preserves 33+ tok/s solo interactive decode",
-                spec_live,
-                offline_status="ready" if ojas_online else "unavailable",
+                "Measured only when a real draft model is active; deterministic stub gives no speedup",
+                engine_applied=spec_live,
+                editable=spec_supported,
+                supported=spec_supported,
+                engine_effect="Toggles dflash_enabled for the active plan when a draft model is present.",
+                engine_note=(
+                    "No runtime-editable draft model in the active plan; this engine cannot enable speculative decoding here."
+                    if not spec_supported
+                    else "OjasRun applies dflash_enabled to the active plan; restart is required. A deterministic stub draft is not acceleration."
+                ),
+                selected="speculative_decoding" in selected_set,
+                engine_value=bool(active_plan.get("dflash_enabled")) if active_plan else None,
             ),
             _tech(
                 "priority_lanes",
                 "Agent-aware Priority Lanes",
                 "Yields background compaction behind interactive turns and holds a 3.5s post-tool_calls cooldown so MCP tool loops never stall.",
-                "Zero mid-tool stalls or compaction races",
-                bool(lanes.get("enabled")),
-                offline_status="ready" if ojas_online else "unavailable",
+                "Engine gateway boot setting; reported live when active",
+                engine_applied=bool(lanes.get("enabled")),
+                editable=False,
+                supported=bool(ojas_online),
+                engine_effect="Gateway boot-time config (priority_lanes_enabled); not runtime-configurable.",
+                engine_note="Read-only here. Change priority_lanes_enabled in OjasRun config and restart the gateway.",
+                engine_value=bool(lanes.get("enabled")),
             ),
             _tech(
                 "helper_offload",
                 "Co-resident 1.7B helper offload",
                 "Routes lightweight finish-check, title, and follow-up calls to LFM3-1.7B (--reasoning off) so the 30B model stays undisturbed.",
-                "3.8×–4.9× faster post-turn UI checks (~1.1s)",
-                helper_live,
-                offline_status="ready",
+                "Reported live only when a helper model is reachable",
+                engine_applied=helper_live,
+                editable=False,
+                supported=bool(ojas_online),
+                engine_effect="OjasRun boot config background_helper_offload_tier1; not runtime-configurable.",
+                engine_note="Read-only here. Configure the helper tier in OjasRun config before starting the gateway.",
+                engine_value=helper_live,
             ),
             _tech(
                 "auto_kvzip",
                 "Tool-safe Auto-KVzip + PBKV",
-                "Canonicalizes tool ordering for prefix-cache hits and auto-trims bloated middle turns above 85K tokens while keeping tool_calls pairs atomic.",
-                "1.94× faster long-session TTFT (-51% prompt tok)",
-                bool(kv_zip.get("enabled") or rt_cfg.get("paged_ssd_cache_enabled")),
-                offline_status="ready" if ojas_online else "unavailable",
+                "Gateway-side in-memory prompt prefix compression after long turns. It is not SSD storage and does not offload KV to disk.",
+                "Engine gateway boot setting; reported live when enabled",
+                engine_applied=bool(kv_zip.get("enabled")),
+                editable=False,
+                supported=bool(ojas_online),
+                engine_effect="Gateway boot config auto_kvzip_enabled; in-memory prefix compression, not paged_ssd_cache_enabled.",
+                engine_note="Read-only and not editable at runtime. paged_ssd_cache_enabled is a separate SSD expert-weight cache, not KVzip.",
+                engine_value=bool(kv_zip.get("enabled")),
             ),
             _tech(
                 "rw_concurrency",
                 "Reader-writer concurrency (LOCK_SH)",
                 "Allows N=2 concurrent same-model requests with safe memory bounds instead of failing with HTTP 409 local_busy.",
-                "Eliminates HTTP 409 attempt 1/2/3 crashes",
-                rw_live,
-                offline_status="ready" if ojas_online else "unavailable",
+                "Eliminates HTTP 409 attempt 1/2/3 crashes when engine confirms concurrency",
+                engine_applied=rw_live,
+                editable=bool(ojas_online),
+                supported=bool(ojas_online),
+                engine_effect="Sets max_concurrent_requests on OjasRun runtime config (restart applies it to a running managed engine).",
+                engine_note="Confirmed only when OjasRun /api/status reports max_concurrent_requests >= 2.",
+                selected="rw_concurrency" in selected_set,
+                engine_value=max_conc,
             ),
         ]
+        # Pending restart whenever selected editable knobs need a managed-engine restart.
+        pending_restart = bool(
+            restart_required
+            and any(
+                t["editable"] and t["supported"] and t["selected"]
+                for t in techniques
+            )
+        )
+        for tech in techniques:
+            if tech["editable"] and tech["supported"] and tech["selected"] and pending_restart:
+                tech["status"] = "pending_restart"
 
         receipts: list[dict[str, Any]] = []
         if self.receipts_dir.is_dir():
-            for path in sorted(self.receipts_dir.glob("*.json"), reverse=True)[:15]:
+            for path in sorted(self.receipts_dir.glob("*.json"), reverse=True)[:50]:
                 data = _safe_json(path)
                 if isinstance(data, dict):
                     receipts.append(data)
 
+        engine_config = {
+            "workload_goal": rt_cfg.get("workload_goal") or (active_plan or {}).get("goal"),
+            "max_concurrent_requests": max_conc,
+            "paged_ssd_cache_enabled": rt_cfg.get("paged_ssd_cache_enabled"),
+            "dflash_enabled": bool(active_plan.get("dflash_enabled")) if active_plan else None,
+            "auto_load": rt_cfg.get("auto_load"),
+            "restart_required": restart_required,
+            "engine_kind": engine_kind or None,
+            "state": engine["state"],
+            "running_model_id": engine.get("model"),
+            "active_plan": active_plan,
+        }
+        applied_ids = [t["id"] for t in techniques if t["engine_applied"] and t["editable"]]
+        selected_ids = sorted(selected_set)
+        history_map = state.get("model_recipes") if isinstance(state.get("model_recipes"), dict) else {}
+        history: list[dict[str, Any]] = []
+        for mid, rec in sorted(
+            history_map.items(),
+            key=lambda kv: str((kv[1] or {}).get("updated_at") or "") if isinstance(kv[1], dict) else "",
+            reverse=True,
+        ):
+            if not isinstance(rec, dict):
+                continue
+            history.append(
+                {
+                    "model_id": mid,
+                    "goal": rec.get("goal") or DEFAULT_WORKLOAD_GOAL,
+                    "techniques": list(rec.get("techniques") or []),
+                    "updated_at": rec.get("updated_at"),
+                    "saved_only": bool(rec.get("saved_only", False)),
+                    "engine_applied": bool(rec.get("engine_applied", False)),
+                }
+            )
+        verified_profiles = state.get("verified_profiles") if isinstance(state.get("verified_profiles"), dict) else {}
+        profile_verified = None
+        if selected_model:
+            for key, rec in verified_profiles.items():
+                if _models_match(key, selected_model):
+                    profile_verified = bool((rec or {}).get("verified", True))
+                    break
+
         return {
-            "active": self.active_endpoint(runtime),
+            "active": active,
             "techniques": techniques,
             "receipts": receipts,
             "hardware": hw,
             "ojasrun_online": ojas_online,
+            "selected": {
+                "model_id": selected_model,
+                "goal": selected_goal,
+                "techniques": selected_ids,
+                "saved_at": recipe.get("updated_at"),
+                "from_saved_recipe": recipe_present,
+            },
+            "applied": {
+                "model_id": engine_model,
+                "goal": engine_config.get("workload_goal"),
+                "techniques": applied_ids,
+                "engine_config": engine_config,
+                "active_plan": active_plan,
+                "engine_state": engine["state"],
+                "restart_required": restart_required,
+                "matches_selected_model": engine_matches_selected,
+            },
+            "engine_model_matches_selected": engine_matches_selected,
+            "engine_config": engine_config,
+            "active_plan": active_plan,
+            "running_model_id": engine.get("model"),
+            "selected_model_id": selected_model,
+            "profile_verified": profile_verified,
+            "engine_claimed_applied": applied_ids,
+            "pending_restart": pending_restart,
+            "restart_required": restart_required,
+            "restore_defaults": {
+                "available": True,
+                "goal": DEFAULT_WORKLOAD_GOAL,
+                "techniques": [],
+                "token": "restore_defaults",
+                "note": "Restores engine defaults when applied: solo_fast goal, concurrency 1, paged SSD expert cache on, draft decoding off.",
+            },
+            "goal_options": [dict(opt) for opt in WORKLOAD_GOAL_OPTIONS],
+            "history": history,
         }
 
     def run_optimization(
@@ -1685,78 +2288,169 @@ class LLMOpManager:
         model_id: str | None = None,
         techniques: list[str] | None = None,
         run_probe: bool = True,
+        goal: str | None = None,
+        restore_defaults: bool = False,
     ) -> dict[str, Any]:
         with path_lock(self.state_path):
             state = self._load_state()
             target_model = (model_id or state.get("active_model_id") or "").strip()
             if not target_model:
                 raise ValueError("Select a model before optimizing.")
-            chosen_techniques = list(techniques) if techniques is not None else list(state.get("active_techniques", []))
+            requested = [str(t) for t in (list(techniques) if techniques is not None else list(state.get("active_techniques", [])))]
             base_url = state.get("active_base_url") or f"{self.ojasrun_base}/v1"
+            previous_recipe = self._recipe_for_model(state, target_model) or {}
 
-        # Apply real runtime knobs to OjasRun when reachable
-        runtime_applied = False
-        runtime_apply_error: str | None = None
+        goal_token = next((t.split(":", 1)[1] for t in requested if t.startswith("goal:")), None)
+        chosen_goal = normalize_workload_goal(goal or goal_token or previous_recipe.get("goal") or DEFAULT_WORKLOAD_GOAL)
+        restore = bool(restore_defaults or "restore_defaults" in requested)
+        control_tokens = {"restore_defaults"}
+        actual_techniques = [
+            t for t in requested if t not in control_tokens and not t.startswith("goal:")
+        ]
+        editable_catalog = {"rw_concurrency", "speculative_decoding"}
+        writable_requested = [t for t in actual_techniques if t in ("rw_concurrency", "speculative_decoding")]
+        # Only editable engine knobs count toward the saved recipe; read-only controls
+        # are never claimed as applied.
+
         hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
         rt_cfg = hw_runtime.get("runtime") or {}
+        engine = _extract_engine_state(hw_runtime)
         engine_kind = str(rt_cfg.get("engine_kind") or "")
-        active_plan = rt_cfg.get("active_plan")
-        if hw_runtime.get("ojasrun_online"):
-            payload: dict[str, Any] = {
-                "paged_ssd_cache_enabled": "auto_kvzip" in chosen_techniques,
+        active_plan = rt_cfg.get("active_plan") if isinstance(rt_cfg.get("active_plan"), dict) else None
+        spec_supported = _speculative_supported(
+            hw_runtime.get("ojasrun_online") is True, engine_kind, active_plan
+        )
+        saved_techniques = [] if restore else [
+            t for t in writable_requested if t == "rw_concurrency" or (t == "speculative_decoding" and spec_supported)
+        ]
+        unsupported_techniques = [
+            t for t in actual_techniques if t not in saved_techniques
+        ]
+        payload: dict[str, Any] = {}
+        if restore:
+            payload = {
+                "workload_goal": DEFAULT_WORKLOAD_GOAL,
+                "max_concurrent_requests": 1,
+                "paged_ssd_cache_enabled": True,
             }
-            # Preserve planner-selected concurrency unless rw_concurrency is explicitly enabled/overridden
-            if "rw_concurrency" in chosen_techniques:
+            if active_plan is not None and "dflash_enabled" in active_plan:
+                payload["dflash_enabled"] = False
+            chosen_goal = DEFAULT_WORKLOAD_GOAL
+        else:
+            if goal is not None or goal_token is not None:
+                payload["workload_goal"] = chosen_goal
+            if "rw_concurrency" in saved_techniques:
                 cur_conc = rt_cfg.get("max_concurrent_requests")
                 payload["max_concurrent_requests"] = cur_conc if (isinstance(cur_conc, int) and cur_conc >= 2) else 2
-            if engine_kind == "strata_poly" or (isinstance(active_plan, dict) and "dflash_enabled" in active_plan):
-                payload["dflash_enabled"] = "speculative_decoding" in chosen_techniques
+            elif "rw_concurrency" in (previous_recipe.get("techniques") or []) and "rw_concurrency" not in actual_techniques:
+                # Explicitly removing a previously saved concurrency switch restores concurrency 1.
+                payload["max_concurrent_requests"] = 1
+            if "speculative_decoding" in saved_techniques:
+                payload["dflash_enabled"] = True
+            elif (
+                spec_supported
+                and "speculative_decoding" in (previous_recipe.get("techniques") or [])
+                and "speculative_decoding" not in actual_techniques
+            ):
+                # Explicitly removing a previously selected draft-decoding switch disables it.
+                payload["dflash_enabled"] = False
+
+        # Never apply engine knobs to a different model than the one currently running.
+        engine_apply_blocked: str | None = None
+        if (
+            hw_runtime.get("ojasrun_online")
+            and engine.get("running")
+            and engine.get("model")
+            and not _models_match(str(engine.get("model")), target_model)
+        ):
+            engine_apply_blocked = "different_model_running"
+
+        runtime_applied = False
+        runtime_apply_error: str | None = None
+        engine_changes: dict[str, Any] = {}
+        restart_performed = False
+        pending_restart = bool(rt_cfg.get("restart_required") is True)
+        if not payload:
+            runtime_apply_error = None
+        elif not hw_runtime.get("ojasrun_online"):
+            runtime_apply_error = "OjasRun gateway offline; saved recipe locally."
+        elif engine_apply_blocked:
+            runtime_apply_error = (
+                f"Engine is running {engine.get('model')}, not {target_model}; saved recipe locally without "
+                "changing the running engine."
+            )
+        else:
             ctrl_headers = _ojasrun_control_headers(self.ojasrun_base)
-            code, _, err = _loopback_post_json(
+            code, config_resp, err = _loopback_post_json(
                 f"{self.ojasrun_base}/api/runtime/config",
                 payload,
                 headers=ctrl_headers,
                 timeout=3.0,
             )
             if code == 200:
+                engine_changes = {
+                    "requested": payload,
+                    "response": {
+                        k: config_resp.get(k)
+                        for k in ("restart_required", "changed", "added", "removed")
+                        if isinstance(config_resp, dict) and k in config_resp
+                    },
+                }
                 hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
-                confirmed = hw_runtime.get("runtime") or {}
-                non_omlx = engine_kind in ("llama_cpp", "strata_poly")
-                conc_ok = (
-                    "max_concurrent_requests" not in payload
-                    or confirmed.get("max_concurrent_requests") == payload["max_concurrent_requests"]
-                )
-                runtime_applied = (
-                    conc_ok
-                    and (non_omlx or confirmed.get("paged_ssd_cache_enabled") == payload["paged_ssd_cache_enabled"])
-                )
-                if not runtime_applied:
-                    runtime_apply_error = "OjasRun accepted config update, but /api/status did not confirm new values."
-                elif confirmed.get("restart_required") is True and confirmed.get("state") == "running_managed":
-                    # Engine-level knobs (e.g. DFlash-2) only take effect after a managed restart.
-                    restart_code, _, restart_err = _loopback_post_json(
+                confirmed_cfg = hw_runtime.get("runtime") or {}
+                confirmed_plan = confirmed_cfg.get("active_plan") if isinstance(confirmed_cfg.get("active_plan"), dict) else {}
+
+                def _matches_payload() -> bool:
+                    if "max_concurrent_requests" in payload and confirmed_cfg.get("max_concurrent_requests") != payload["max_concurrent_requests"]:
+                        return False
+                    if "paged_ssd_cache_enabled" in payload and confirmed_cfg.get("paged_ssd_cache_enabled") != payload["paged_ssd_cache_enabled"]:
+                        return False
+                    if "workload_goal" in payload and confirmed_cfg.get("workload_goal") != payload["workload_goal"]:
+                        return False
+                    if "dflash_enabled" in payload and bool(confirmed_plan.get("dflash_enabled")) != bool(payload["dflash_enabled"]):
+                        # Older/offline status may omit active_plan; never claim confirmed without it.
+                        return False
+                    return True
+
+                confirmed = _matches_payload()
+                restart_required_now = bool(confirmed_cfg.get("restart_required") is True)
+                if confirmed and restart_required_now and confirmed_cfg.get("state") == "running_managed":
+                    restart_code, restart_resp, restart_err = _loopback_post_json(
                         f"{self.ojasrun_base}/api/runtime/restart",
                         {},
                         headers=ctrl_headers,
                         timeout=120.0,
                     )
+                    restart_performed = restart_code == 200
                     hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
+                    confirmed_cfg = hw_runtime.get("runtime") or {}
                     if restart_code != 200:
                         runtime_apply_error = restart_err or f"Runtime restart failed (HTTP {restart_code})"
+                        pending_restart = True
+                    else:
+                        confirmed = _matches_payload()
+                        pending_restart = bool(confirmed_cfg.get("restart_required") is True)
+                else:
+                    pending_restart = restart_required_now
+                runtime_applied = bool(confirmed and not runtime_apply_error and not pending_restart)
+                if not confirmed and not runtime_apply_error:
+                    runtime_apply_error = "OjasRun accepted config update, but /api/status did not confirm new values."
             else:
                 runtime_apply_error = err or f"HTTP {code}"
-        else:
-            runtime_apply_error = "OjasRun gateway offline; saved recipe locally."
 
         # Run a bounded live probe strictly against the selected model
         probe: dict[str, Any] | None = None
         if run_probe:
             probe = self._run_live_probe(base_url, target_model)
 
-        if probe and probe.get("ok"):
-            status = "verified"
+        if engine_apply_blocked:
+            status = "configured"
+        elif pending_restart:
+            status = "configured"
         elif not run_probe:
             status = "configured"
+        elif probe and probe.get("ok"):
+            status = "verified"
         else:
             status = "applied_unverified"
 
@@ -1765,7 +2459,14 @@ class LLMOpManager:
             "created_at": _now_iso(),
             "model_id": target_model,
             "base_url": base_url,
-            "techniques": chosen_techniques,
+            "techniques": actual_techniques,
+            "saved_techniques": saved_techniques,
+            "ignored_techniques": unsupported_techniques,
+            "engine_goal": chosen_goal,
+            "engine_changes": engine_changes,
+            "restart_performed": restart_performed,
+            "pending_restart": pending_restart,
+            "engine_apply_blocked": engine_apply_blocked,
             "probe": probe,
             "runtime_applied": runtime_applied,
             "runtime_apply_error": runtime_apply_error,
@@ -1778,9 +2479,23 @@ class LLMOpManager:
 
         with path_lock(self.state_path):
             state = self._load_state()
-            state["active_model_id"] = target_model
-            state["active_techniques"] = chosen_techniques
-            state["last_optimized_at"] = receipt["created_at"]
+            recipes = state.get("model_recipes")
+            if not isinstance(recipes, dict):
+                recipes = {}
+            is_active_target = not state.get("active_model_id") or _models_match(state.get("active_model_id"), target_model)
+            recipes[target_model] = {
+                "goal": chosen_goal,
+                "techniques": saved_techniques,
+                "updated_at": receipt["created_at"],
+                "saved_only": bool(not runtime_applied),
+                "engine_applied": runtime_applied,
+            }
+            state["model_recipes"] = recipes
+            if is_active_target:
+                if not state.get("active_model_id"):
+                    state["active_model_id"] = target_model
+                state["active_techniques"] = saved_techniques
+                state["last_optimized_at"] = receipt["created_at"]
             self._save_state(state)
 
         self.audit.log(
@@ -1788,13 +2503,16 @@ class LLMOpManager:
             outcome=receipt["status"],
             target=target_model,
             details={
-                "techniques": len(chosen_techniques),
+                "techniques": len(actual_techniques),
+                "saved_techniques": saved_techniques,
                 "runtime_applied": runtime_applied,
+                "restart_performed": restart_performed,
+                "pending_restart": pending_restart,
                 "probe_ok": bool(probe and probe.get("ok")),
             },
         )
         return {
-            "ok": status in {"verified", "configured"} or runtime_applied,
+            "ok": bool(not engine_apply_blocked and (status in {"verified", "configured"} or runtime_applied)),
             "receipt": receipt,
             "optimization": self.get_optimization_state(hw_runtime),
             "before_after": self.get_before_after_report(hw_runtime),
@@ -1811,18 +2529,18 @@ class LLMOpManager:
             str(m.get("id")) for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")
         ] if isinstance(data, dict) else []
         # Never probe a different model and report the result as model_id's verification.
+        # Exact identity only: a bare short name or differently-qualified id is not this model.
         probe_model_id = model_id
-        if advertised and probe_model_id not in advertised:
-            short_id = model_id.rsplit("/", 1)[-1] if "/" in model_id else None
-            if short_id and short_id in advertised:
-                probe_model_id = short_id
-            else:
+        if advertised:
+            exact = next((a for a in advertised if _models_match(a, model_id)), None)
+            if exact is None:
                 sample = ", ".join(advertised[:3])
                 return {
                     "ok": False,
                     "reason": f"Selected model '{model_id}' is not currently served at {safe_base} (serving: {sample})",
                     "advertised_models": advertised[:10],
                 }
+            probe_model_id = exact
         payload = {
             "model": probe_model_id,
             "messages": [{"role": "user", "content": "Reply with only: OK"}],
@@ -1866,17 +2584,21 @@ class LLMOpManager:
             if not reference_measurement
             else "Reference measurement from Apple M5 Pro (48 GB) · not yet measured on this host/model"
         )
-        # Attach latest user-run live probe receipt strictly matching the active model
+        # Attach latest user-run live probe receipt strictly matching the active model identity.
         latest_probe = None
-        if active["model_id"] and self.receipts_dir.is_dir():
-            match_ids = {active["model_id"], active["model_id"].rsplit("/", 1)[-1]}
+        active_model_id = active["model_id"]
+        if active_model_id and self.receipts_dir.is_dir():
             for path in sorted(self.receipts_dir.glob("*.json"), reverse=True):
                 data = _safe_json(path)
+                if not isinstance(data, dict):
+                    continue
+                probe = data.get("probe")
+                probed_id = probe.get("model_probed") if isinstance(probe, dict) else None
                 if (
-                    isinstance(data, dict)
-                    and data.get("model_id") in match_ids
-                    and isinstance(data.get("probe"), dict)
-                    and data["probe"].get("ok")
+                    _models_match(str(data.get("model_id") or ""), active_model_id)
+                    and isinstance(probe, dict)
+                    and probe.get("ok")
+                    and (not probed_id or _models_match(str(probed_id), active_model_id))
                 ):
                     latest_probe = data
                     break

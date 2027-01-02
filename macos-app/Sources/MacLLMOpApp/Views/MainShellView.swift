@@ -1,8 +1,10 @@
+import MacLLMOpCore
 import SwiftUI
 
 struct MainShellView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var activityHistory = ActivityHistoryViewModel()
 
     var body: some View {
         @Bindable var state = appState
@@ -29,6 +31,12 @@ struct MainShellView: View {
             .sheet(isPresented: $state.showQuickPalette) {
                 QuickConnectPalette()
                     .environment(appState)
+            }
+            .task {
+                activityHistory.sync(from: appState.activityLog)
+            }
+            .onChange(of: appState.activityLog) {
+                activityHistory.sync(from: appState.activityLog)
             }
             .alert(
                 "Connect all installed harnesses?",
@@ -59,6 +67,7 @@ struct MainShellView: View {
                 .popover(isPresented: $state.showActivityPopover, arrowEdge: .bottom) {
                     activityPopover
                 }
+                .accessibilityLabel(appState.unreadActivityCount > 0 ? "Activity, \(appState.unreadActivityCount) unread" : "Activity")
 
                 Button {
                     appState.showQuickPalette = true
@@ -72,53 +81,74 @@ struct MainShellView: View {
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .help("Refresh telemetry, models, and harnesses (⌘R)")
+                .disabled(appState.isRuntimeBusy)
+                .help(appState.isRuntimeBusy ? "Refresh is paused while setup is running" : "Refresh telemetry, models, and harnesses (⌘R)")
+
+                if let progress = appState.setupProgressText, !progress.isEmpty {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Setup in progress: \(progress)")
+                }
             }
         }
     }
 
     private var activityPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let events = activityHistory.entries
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Activity")
                     .font(.headline)
                 Spacer()
-                if !appState.activityLog.isEmpty {
+                if !events.isEmpty {
                     Button("Clear") {
                         appState.clearActivityLog()
+                        activityHistory.clear()
                     }
                     .buttonStyle(.link)
                     .font(.caption)
                 }
             }
-            if appState.activityLog.isEmpty {
-                Text("No recent events yet.")
-                    .font(.callout)
-                    .foregroundStyle(HarnessPalette.inkSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 12)
+            Text("Downloads, optimizations, activations and harness syncs are saved on this Mac. Paths and secrets are removed.")
+                .font(.caption2)
+                .foregroundStyle(HarnessPalette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if events.isEmpty {
+                EmptyStateCard(
+                    icon: "clock",
+                    title: "No recent activity",
+                    message: "Actions like downloading or optimizing a model and syncing a harness will appear here.",
+                    compact: true
+                )
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
-                        ForEach(appState.activityLog) { event in
+                        ForEach(events) { event in
                             HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: event.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                Image(systemName: event.isError ? "exclamationmark.triangle.fill" : event.category.symbol)
                                     .font(.caption)
                                     .foregroundStyle(event.isError ? HarnessPalette.statusDanger : HarnessPalette.statusVerified)
                                     .padding(.top, 2)
+                                    .frame(width: 16)
                                 VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 5) {
+                                        Text(event.category.label)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(HarnessPalette.accentText)
+                                        Text(event.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(HarnessPalette.inkSecondary)
+                                    }
                                     Text(event.message)
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(HarnessPalette.inkPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if let detail = event.detail, !detail.isEmpty {
                                         Text(detail)
                                             .font(.caption2)
                                             .foregroundStyle(HarnessPalette.inkSecondary)
                                             .lineLimit(3)
                                     }
-                                    Text(event.timestamp.formatted(date: .omitted, time: .shortened))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(HarnessPalette.inkSecondary)
                                 }
                                 Spacer(minLength: 4)
                                 Button {
@@ -130,18 +160,20 @@ struct MainShellView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(HarnessPalette.inkSecondary)
-                                .help("Copy event details")
+                                .help("Copy sanitized event details")
+                                .accessibilityLabel("Copy activity details")
                             }
                             .padding(.vertical, 3)
+                            .accessibilityElement(children: .combine)
                             Divider()
                         }
                     }
                 }
-                .frame(maxHeight: 280)
+                .frame(maxHeight: 300)
             }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(minWidth: 280, idealWidth: 340, maxWidth: 380)
     }
 
     private func splitLayout(state: AppState) -> some View {
@@ -232,21 +264,31 @@ struct MainShellView: View {
     @ViewBuilder
     private var detailPane: some View {
         VStack(spacing: 0) {
+            if let progress = appState.setupProgressText, !progress.isEmpty {
+                setupProgressBanner(progress)
+                Divider()
+            }
             if let err = appState.bannerError {
-                HStack(spacing: 8) {
+                let guidance = ErrorPresentation.describe(err, fallbackTitle: "Something needs attention")
+                HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(HarnessPalette.statusDanger)
-                    Text(err)
-                        .font(.callout)
-                        .foregroundStyle(HarnessPalette.inkPrimary)
-                        .lineLimit(2)
-                    Spacer()
-                    Button("Copy") {
-                        copyToClipboard(err)
-                        appState.showToast("Copied error details.", isError: false)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(guidance.title)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(HarnessPalette.inkPrimary)
+                            .lineLimit(2)
+                        Text(guidance.suggestion)
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    Spacer(minLength: 8)
+                    if let detail = guidance.technicalDetail {
+                        TechnicalDetailsDisclosure(title: "Details", text: detail)
+                    }
                     Button("Retry") {
                         Task {
                             if appState.bridgeConnected {
@@ -256,8 +298,8 @@ struct MainShellView: View {
                             }
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(SecondaryActionButtonStyle(compact: true))
+                    .disabled(appState.isRuntimeBusy)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -287,10 +329,36 @@ struct MainShellView: View {
     }
 
     @ViewBuilder
+    private func setupProgressBanner(_ progress: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(progress)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(HarnessPalette.inkPrimary)
+                    .lineLimit(2)
+                Text("Setup continues while you browse other tabs.")
+                    .font(.caption2)
+                    .foregroundStyle(HarnessPalette.inkSecondary)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(HarnessPalette.accentBlue.opacity(0.08))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    @ViewBuilder
     private func badge(for section: NavSection) -> some View {
         switch section {
         case .models:
-            if appState.activeDownloadCount > 0 {
+            if appState.isRuntimeBusy {
+                StatusPill(label: "Setting up", tone: .accent, showDot: false)
+            } else if appState.activeDownloadCount > 0 {
                 StatusPill(label: "\(appState.activeDownloadCount) DL", tone: .accent, showDot: false)
             } else if !appState.localModels.isEmpty {
                 Text("\(appState.localModels.count)")
@@ -338,8 +406,7 @@ struct MainShellView: View {
                 Button("Copy details") {
                     copyToClipboard(detail.map { "\(message)\n\($0)" } ?? message)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(SecondaryActionButtonStyle(compact: true))
             }
             Button {
                 appState.toastMessage = nil

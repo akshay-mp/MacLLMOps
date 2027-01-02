@@ -205,7 +205,7 @@ struct StatusPill: View {
         case "configured": "Configured"
         case "applied_unverified": "Saved (Unverified)"
         case "downloading": "Downloading"
-        case "completed": "Verified"
+        case "completed": "Completed"
         case "accepted": "Accepted"
         case "ok": "OK"
         case "running": "Running"
@@ -309,6 +309,118 @@ struct PrimaryActionButtonStyle: ButtonStyle {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// Quiet secondary action with the same geometry and focus treatment as the
+/// primary button, so action hierarchy stays consistent across tabs.
+struct SecondaryActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
+    var compact: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(compact ? .caption.weight(.medium) : .callout.weight(.medium))
+            .foregroundStyle(isEnabled ? HarnessPalette.inkPrimary : HarnessPalette.inkSecondary)
+            .padding(.horizontal, compact ? 10 : 13)
+            .padding(.vertical, compact ? 5 : 7)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(HarnessPalette.surfaceSubtle.opacity(configuration.isPressed ? 0.7 : 1.0))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(HarnessPalette.hairline, lineWidth: 1)
+            )
+            .overlay {
+                if isFocused && isEnabled {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(HarnessPalette.accentText, lineWidth: 2)
+                        .padding(-2)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// Actionable empty state used when a view has no data yet or no selection.
+struct EmptyStateCard: View {
+    let icon: String
+    let title: String
+    let message: String
+    var primaryTitle: String? = nil
+    var primaryAction: (() -> Void)? = nil
+    var secondaryTitle: String? = nil
+    var secondaryAction: (() -> Void)? = nil
+    var compact: Bool = false
+
+    var body: some View {
+        SurfacePanel(padding: compact ? 16 : 20) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: icon)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(HarnessPalette.accentText)
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(HarnessPalette.inkPrimary)
+                }
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(HarnessPalette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if primaryTitle != nil || secondaryTitle != nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { actionButtons }
+                        VStack(alignment: .leading, spacing: 8) { actionButtons }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if let primaryTitle, let primaryAction {
+            Button(primaryTitle, action: primaryAction)
+                .buttonStyle(PrimaryActionButtonStyle(compact: compact))
+        }
+        if let secondaryTitle, let secondaryAction {
+            Button(secondaryTitle, action: secondaryAction)
+                .buttonStyle(SecondaryActionButtonStyle(compact: compact))
+        }
+    }
+}
+
+/// Collapsible technical payload so raw errors, paths and identifiers do not
+/// dominate primary views while staying available for support and debugging.
+struct TechnicalDetailsDisclosure: View {
+    var title: String = "Technical details"
+    let text: String
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(HarnessPalette.inkSecondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Copy details") {
+                    copyToClipboard(text)
+                }
+                .buttonStyle(SecondaryActionButtonStyle(compact: true))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+        } label: {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(HarnessPalette.inkSecondary)
+        }
     }
 }
 

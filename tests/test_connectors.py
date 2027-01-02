@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -199,6 +200,7 @@ class ConnectorsTests(unittest.TestCase):
                         "output_limit": 8192,
                         "is_vlm": True,
                         "vision_enabled": True,
+                        "verified": True,
                     }
                 ],
             }
@@ -227,6 +229,126 @@ class ConnectorsTests(unittest.TestCase):
             self.assertEqual(by_id["ojasrun/active"]["input"], ["text"])
             self.assertEqual(by_id["Vision-VLM-7B"]["contextWindow"], 32768)
             self.assertEqual(by_id["Vision-VLM-7B"]["input"], ["text", "image"])
+
+
+    def test_registration_requires_explicit_verified_true(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            valid_dir = root / "model"
+            valid_dir.mkdir()
+            descriptor = {
+                "registered_models": [
+                    {"model_id": "Verified-1", "model_path": str(valid_dir), "verified": True},
+                    {"model_id": "MissingFlag", "model_path": str(valid_dir)},
+                    {"model_id": "NullFlag", "model_path": str(valid_dir), "verified": None},
+                    {"model_id": "FalseFlag", "model_path": str(valid_dir), "verified": False},
+                ]
+            }
+            ids = [r["model_id"] for r in ConnectorRegistry._registered_models_for_sync(descriptor)]
+            self.assertEqual(ids, ["Verified-1"])
+
+    def test_opencode_sync_preserves_private_file_permissions(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            oc_path.write_text('{"provider": {"ojasrun-local": {"models": {}}}}\n')
+            os.chmod(oc_path, 0o600)
+            descriptor = {
+                "active_model": "Verified-1",
+                "engine_kind": "omlx",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 65536,
+                "output_limit": 16384,
+                "registered_models": [
+                    {"model_id": "Verified-1", "verified": True, "context_length": 65536, "output_limit": 16384}
+                ],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: descriptor,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            res = reg._sync_opencode_from_descriptor(descriptor)
+            self.assertTrue(res["synced"])
+            self.assertEqual(oc_path.stat().st_mode & 0o777, 0o600)
+
+    def test_sync_all_connected_reports_no_success_when_skipped_or_off(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            oc_path.write_text('{"provider": {}}\n')
+            before = oc_path.read_bytes()
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: {
+                    "active_model": "Verified-1",
+                    "openai_base_url": "http://127.0.0.1:8765/v1",
+                    "context_limit": 65536,
+                    "output_limit": 16384,
+                    "registered_models": [{"model_id": "Verified-1", "verified": True}],
+                },
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            items = [
+                {
+                    "id": "opencode", "name": "OpenCode", "role": "harness", "detected": True,
+                    "connected": True, "status": "connected", "sync_state": "synced",
+                    "metadata": {"auto_register": False},
+                },
+                {
+                    "id": "pi", "name": "Pi", "role": "harness", "detected": True,
+                    "connected": False, "status": "detected", "sync_state": "not_configured",
+                    "metadata": {},
+                },
+                {
+                    "id": "claude", "name": "Claude Code", "role": "harness", "detected": True,
+                    "connected": False, "status": "detected", "metadata": {},
+                },
+            ]
+            with patch.object(reg, "list_connectors", return_value=items):
+                res = reg.sync_all_connected()
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["synced_count"], 0)
+            self.assertEqual(res["skipped_count"], 3)
+            self.assertEqual(oc_path.read_bytes(), before, "unopted-in/disconnected configs must not be written")
+
+    def test_disconnected_harness_prevented_from_writes(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            oc_path.write_text('{"provider": {}}\n')
+            before = oc_path.read_bytes()
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: {
+                    "active_model": "Verified-1",
+                    "openai_base_url": "http://127.0.0.1:8765/v1",
+                    "context_limit": 65536,
+                    "output_limit": 16384,
+                    "registered_models": [{"model_id": "Verified-1", "verified": True}],
+                },
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            items = [{
+                "id": "opencode", "name": "OpenCode", "role": "harness", "detected": True,
+                "connected": False, "status": "detected", "sync_state": "not_configured",
+                "metadata": {"auto_register": True},
+            }]
+            with patch.object(reg, "list_connectors", return_value=items):
+                res = reg.sync_all_connected()
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["synced_count"], 0)
+            self.assertEqual(oc_path.read_bytes(), before)
 
     def test_openbot_drift_is_read_only_and_handles_missing_db(self):
         workspace = Path(__file__).resolve().parents[1]
@@ -261,6 +383,444 @@ class ConnectorsTests(unittest.TestCase):
             self.assertEqual(drift_state, "drifted")
             self.assertTrue(any("Coder" in d and "old-model" in d for d in drift_items))
             self.assertEqual(db_path.read_bytes(), before_bytes)
+
+
+    # --- Consent, preservation, sync and restore regressions ---
+
+    def _opencode_descriptor(self, root: Path, **overrides):
+        valid_dir = root / "model"
+        valid_dir.mkdir(exist_ok=True)
+        desc = {
+            "active_model": "Verified-1",
+            "engine_kind": "omlx",
+            "openai_base_url": "http://127.0.0.1:8765/v1",
+            "context_limit": 65536,
+            "output_limit": 16384,
+            "is_vlm": False,
+            "vision_enabled": False,
+            "supports_tools": True,
+            "registered_models": [
+                {
+                    "model_id": "Verified-1",
+                    "model_path": str(valid_dir),
+                    "verified": True,
+                    "context_length": 32768,
+                    "output_limit": 8192,
+                    "is_vlm": True,
+                    "vision_enabled": True,
+                    "supports_tools": True,
+                }
+            ],
+        }
+        desc.update(overrides)
+        return desc
+
+    def test_auto_register_opt_in_preference_and_sync_counts(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            original = (
+                '{\n'
+                '  "defaults": {"model": "anthropic-custom/claude"},\n'
+                '  "provider": {\n'
+                '    "anthropic-custom": {"name": "Keep Me"},\n'
+                '    "ojasrun-local": {"options": {"baseURL": "http://127.0.0.1:9999/v1"}, "models": {}}\n'
+                '  }\n'
+                '}\n'
+            )
+            oc_path.write_text(original, encoding="utf-8")
+            desc = self._opencode_descriptor(root)
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: desc,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            # Detection + drift alone must never write config or opt in.
+            with patch("harness.connectors._find_executable", return_value=Path("/usr/bin/true")), \
+                 patch("harness.connectors._run_quick", return_value=(0, "1.0", "", None)):
+                item = reg._detect_opencode({"connected": True, "verified": True})
+            self.assertTrue(item["connected"])
+            self.assertFalse(item["metadata"]["auto_register"])
+            self.assertEqual(item["metadata"]["registration_mode"], "manual")
+            self.assertEqual(oc_path.read_text(encoding="utf-8"), original)
+
+            manual_items = [
+                item,
+                {"id": "openbot", "name": "OpenBot", "role": "harness", "detected": True, "connected": False, "metadata": {}},
+                {"id": "claude", "name": "Claude Code", "role": "harness", "detected": True, "connected": False, "metadata": {}},
+            ]
+            with patch.object(reg, "list_connectors", return_value=manual_items):
+                skipped = reg.sync_all_connected(desc)
+            self.assertFalse(skipped["ok"])
+            self.assertEqual(skipped["synced_count"], 0)
+            self.assertEqual(skipped["skipped_count"], 3)
+            self.assertEqual(skipped["manual_count"], 2)
+            self.assertEqual(oc_path.read_text(encoding="utf-8"), original)
+
+            pref = reg.connect("opencode", {"preference_only": True, "auto_register": True})
+            self.assertTrue(pref["ok"])
+            self.assertTrue(pref["connector"]["metadata"]["auto_register"])
+            self.assertEqual(pref["connector"]["metadata"]["registration_mode"], "automatic")
+            self.assertEqual(oc_path.read_text(encoding="utf-8"), original)
+
+            opt_in_item = {
+                **item,
+                "connected": True,
+                "metadata": {**item["metadata"], "auto_register": True, "registration_mode": "automatic"},
+            }
+            with patch.object(reg, "list_connectors", return_value=[
+                opt_in_item,
+                {"id": "openbot", "name": "OpenBot", "role": "harness", "detected": True, "connected": False, "metadata": {}},
+                {"id": "claude", "name": "Claude Code", "role": "harness", "detected": True, "connected": False, "metadata": {}},
+            ]):
+                synced = reg.sync_all_connected(desc)
+            self.assertTrue(synced["ok"])
+            self.assertEqual(synced["synced_count"], 1)
+            self.assertEqual(synced["skipped_count"], 2)
+            self.assertEqual(synced["manual_count"], 2)
+            by_id = {r["id"]: r for r in synced["results"]}
+            self.assertTrue(by_id["opencode"]["synced"])
+            self.assertTrue(by_id["openbot"]["manual"])
+            self.assertTrue(by_id["claude"]["manual"])
+            written = json.loads(oc_path.read_text(encoding="utf-8"))
+            self.assertIn("Verified-1", {m.get("id") for m in written["provider"]["ojasrun-local"]["models"].values()})
+            self.assertIn("anthropic-custom", written["provider"])
+            self.assertEqual(written["defaults"]["model"], "anthropic-custom/claude")
+
+            # Disabling the preference stops future automatic writes without reverting config.
+            before_disable = oc_path.read_bytes()
+            off = reg.connect("opencode", {"preference_only": True, "auto_register": False})
+            self.assertTrue(off["ok"])
+            self.assertFalse(off["connector"]["metadata"]["auto_register"])
+            self.assertEqual(off["connector"]["metadata"]["registration_mode"], "manual")
+            self.assertEqual(oc_path.read_bytes(), before_disable)
+            off_item = {
+                **item,
+                "connected": True,
+                "metadata": {**item["metadata"], "auto_register": False, "registration_mode": "manual"},
+            }
+            with patch.object(reg, "list_connectors", return_value=[off_item]):
+                off_sync = reg.sync_all_connected(desc)
+            self.assertFalse(off_sync["ok"])
+            self.assertEqual(off_sync["synced_count"], 0)
+            self.assertEqual(oc_path.read_bytes(), before_disable)
+
+            # Manual-only connectors reject automatic-registration preference honestly.
+            unsupported = reg.connect("openbot", {"preference_only": True, "auto_register": True})
+            self.assertFalse(unsupported["ok"])
+            self.assertTrue(unsupported["skipped"])
+            self.assertTrue(unsupported["manual"])
+
+    def test_opencode_sync_requires_verified_true_for_each_registered_model(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            valid_dir = root / "model"
+            valid_dir.mkdir()
+            descriptor = {
+                "active_model": "Active-Unverified",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 65536,
+                "output_limit": 16384,
+                "registered_models": [
+                    {"model_id": "Active-Unverified", "model_path": str(valid_dir)},
+                    {"model_id": "Null-Flag", "model_path": str(valid_dir), "verified": None},
+                    {"model_id": "False-Flag", "model_path": str(valid_dir), "verified": False},
+                    {
+                        "model_id": "Verified-1",
+                        "model_path": str(valid_dir),
+                        "verified": True,
+                        "context_length": 32768,
+                        "output_limit": 8192,
+                        "supports_tools": True,
+                    },
+                ],
+            }
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: descriptor,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            res = reg._sync_opencode_from_descriptor(descriptor)
+            self.assertTrue(res["synced"])
+            models = json.loads(oc_path.read_text(encoding="utf-8"))["provider"]["ojasrun-local"]["models"]
+            ids = {str(entry.get("id")) for entry in models.values()}
+            self.assertIn("Verified-1", ids)
+            self.assertNotIn("Active-Unverified", ids)
+            self.assertNotIn("Null-Flag", ids)
+            self.assertNotIn("False-Flag", ids)
+            # Aliases target the active model without registering unverified individual models.
+            self.assertEqual(models["active"]["id"], "ojasrun/active")
+            self.assertEqual(models["local-only"]["id"], "ojasrun/local-only")
+            self.assertEqual(models["auto"]["id"], "ojasrun/auto")
+            state, drift = reg._inspect_opencode_drift(descriptor)
+            self.assertEqual(state, "synced")
+            self.assertEqual(drift, [])
+
+    def test_opencode_sync_preserves_existing_defaults_options_and_custom_models(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            oc_path.write_text(
+                json.dumps({
+                    "defaults": {"model": "anthropic-custom/claude", "temperature": 0.2},
+                    "theme": "dark",
+                    "provider": {
+                        "anthropic-custom": {"name": "Keep Me"},
+                        "ojasrun-local": {
+                            "name": "My Local Provider",
+                            "npm": "custom-npm",
+                            "options": {
+                                "baseURL": "http://127.0.0.1:9999/v1",
+                                "timeout": 123,
+                                "apiKey": "custom-key",
+                                "extra": True,
+                            },
+                            "models": {
+                                "kept-model": {"id": "kept-model", "name": "My Kept", "custom": "yes"},
+                                "verified-alias": {"id": "Verified-1", "name": "User Chosen Name", "customField": 42},
+                                "dupe": {"id": "Verified-1", "name": "Duplicate Identity"},
+                            },
+                        },
+                    },
+                }, indent=2),
+                encoding="utf-8",
+            )
+            os.chmod(oc_path, 0o600)
+            desc = self._opencode_descriptor(root)
+            desc["registered_models"].append({
+                "model_id": "Verified-2",
+                "model_path": str(root / "model"),
+                "verified": True,
+                "context_length": 16384,
+                "output_limit": 4096,
+                "supports_tools": False,
+            })
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: desc,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            res = reg._sync_opencode_from_descriptor(desc)
+            self.assertTrue(res["synced"])
+            written = json.loads(oc_path.read_text(encoding="utf-8"))
+            self.assertEqual(written["defaults"]["model"], "anthropic-custom/claude")
+            self.assertEqual(written["defaults"]["temperature"], 0.2)
+            self.assertEqual(written["theme"], "dark")
+            self.assertEqual(written["provider"]["anthropic-custom"], {"name": "Keep Me"})
+            prov = written["provider"]["ojasrun-local"]
+            self.assertEqual(prov["name"], "My Local Provider")
+            self.assertEqual(prov["npm"], "custom-npm")
+            self.assertEqual(prov["options"]["timeout"], 123)
+            self.assertEqual(prov["options"]["apiKey"], "custom-key")
+            self.assertTrue(prov["options"]["extra"])
+            models = prov["models"]
+            self.assertEqual(models["kept-model"], {"id": "kept-model", "name": "My Kept", "custom": "yes"})
+            # Existing identity updated with verified capabilities, keeping user display name and custom field.
+            migrated = models["verified-alias"]
+            self.assertEqual(migrated["name"], "User Chosen Name")
+            self.assertEqual(migrated["customField"], 42)
+            self.assertEqual(migrated["limit"]["context"], 32768)
+            self.assertEqual(migrated["modalities"]["input"], ["text", "image"])
+            # Duplicate identity pruned; new verified model appended with capabilities.
+            verified_entries = [key for key, entry in models.items() if entry.get("id") == "Verified-1"]
+            self.assertEqual(verified_entries, ["verified-alias"])
+            self.assertIn("dupe", (models.keys() | {"dupe"}) - set(models.keys()))
+            self.assertEqual(models["verified-2"]["tool_call"], False)
+            self.assertEqual(os.stat(oc_path).st_mode & 0o777, 0o600)
+
+    def test_opencode_backup_restore_preserves_exact_bytes_mode_and_disables_writes(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            oc_path = root / "opencode.jsonc"
+            original = (
+                '{\n'
+                '  // user comment preserved through restore\n'
+                '  "provider": {"ojasrun-local": {"models": {}}, "mine": {"name": "Keep"}},\n'
+                '  "defaults": {"model": "mine/current"}\n'
+                '}\n'
+            ).encode("utf-8")
+            oc_path.write_bytes(original)
+            os.chmod(oc_path, 0o600)
+            desc = self._opencode_descriptor(root)
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=root / "state",
+                provider_descriptor_provider=lambda: desc,
+                opencode_config_path=oc_path,
+                openbot_db_path=root / "missing.db",
+            )
+            baseline = reg._capture_opencode_baseline({})
+            reg._update_connector_state("opencode", {**baseline, "connected": True, "verified": True})
+            res = reg._sync_opencode_from_descriptor(desc)
+            self.assertTrue(res["synced"])
+            self.assertNotEqual(oc_path.read_bytes(), original)
+            self.assertEqual(os.stat(oc_path).st_mode & 0o777, 0o600)
+
+            restored = reg.connect("opencode", {"restore_backup": True})
+            self.assertTrue(restored["ok"])
+            self.assertFalse(restored["connector"]["connected"])
+            self.assertFalse(restored["connector"]["metadata"]["restore_available"])
+            self.assertEqual(oc_path.read_bytes(), original)
+            self.assertEqual(os.stat(oc_path).st_mode & 0o777, 0o600)
+
+            # After restore, automatic sync must not write again.
+            stale = {
+                "id": "opencode", "name": "OpenCode", "role": "harness", "detected": True,
+                "connected": False, "sync_state": "not_configured",
+                "metadata": {"auto_register": True},
+            }
+            with patch.object(reg, "list_connectors", return_value=[stale]):
+                after = reg.sync_all_connected(desc)
+            self.assertFalse(after["ok"])
+            self.assertEqual(oc_path.read_bytes(), original)
+            self.assertEqual(os.stat(oc_path).st_mode & 0o777, 0o600)
+
+    def test_pi_preserves_config_restores_backup_and_exposes_available_models(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "state"
+            isolated = state / "connectors" / "pi" / "agent-dir"
+            isolated.mkdir(parents=True)
+            models_path = isolated / "models.json"
+            settings_path = isolated / "settings.json"
+            orig_models = json.dumps({
+                "providers": {
+                    "custom-provider": {
+                        "baseUrl": "http://127.0.0.1:9999/v1",
+                        "models": [{"id": "custom-model", "name": "Custom Model"}],
+                    },
+                    "mac_harness_local": {
+                        "baseUrl": "http://127.0.0.1:7777/v1",
+                        "api": "openai-completions",
+                        "apiKey": "local-only",
+                        "models": [{"id": "kept-user-model", "name": "Kept User", "custom": True}],
+                    },
+                },
+                "extraTopLevel": {"keep": True},
+            }, indent=2)
+            orig_settings = json.dumps({
+                "defaultProvider": "custom-provider",
+                "defaultModel": "user-default-model",
+                "customSetting": 7,
+                "extensions": ["ext-x"],
+            }, indent=2)
+            models_path.write_text(orig_models, encoding="utf-8")
+            settings_path.write_text(orig_settings, encoding="utf-8")
+            os.chmod(models_path, 0o600)
+            os.chmod(settings_path, 0o600)
+
+            descriptor = {
+                "active_model": "Active-Unverified",
+                "openai_base_url": "http://127.0.0.1:8765/v1",
+                "context_limit": 49152,
+                "output_limit": 12288,
+                "registered_models": [
+                    {
+                        "model_id": "Verified-1",
+                        "verified": True,
+                        "context_length": 32768,
+                        "output_limit": 8192,
+                        "is_vlm": True,
+                        "vision_enabled": True,
+                        "supports_tools": True,
+                    },
+                    {"model_id": "Unverified-2", "verified": None},
+                ],
+            }
+            valid_dir = root / "model"
+            valid_dir.mkdir()
+            descriptor["registered_models"][0]["model_path"] = str(valid_dir)
+            reg = ConnectorRegistry(
+                workspace=workspace,
+                state_dir=state,
+                provider_descriptor_provider=lambda: descriptor,
+            )
+            with patch("harness.connectors._find_executable", return_value=Path("/usr/bin/true")), \
+                 patch("harness.connectors._loopback_get_json", return_value=(200, {"data": [{"id": "Active-Unverified"}]}, None)), \
+                 patch("harness.connectors.subprocess.Popen", side_effect=OSError("skip rpc in unit test")):
+                res = reg._connect_pi({"descriptor": descriptor})
+            # Honest non-success result: config was written, RPC verification failed.
+            self.assertFalse(res["ok"])
+            self.assertIn("RPC verification failed", res["message"])
+            cfg = json.loads(models_path.read_text(encoding="utf-8"))
+            self.assertTrue(cfg["extraTopLevel"]["keep"])
+            self.assertIn("custom-provider", cfg["providers"])
+            self.assertEqual(cfg["providers"]["mac_harness_local"]["models"][0]["id"], "kept-user-model")
+            self.assertTrue(cfg["providers"]["mac_harness_local"]["models"][0]["custom"])
+            by_id = {m["id"]: m for m in cfg["providers"]["mac_harness_local"]["models"]}
+            self.assertIn("ojasrun/active", by_id)
+            self.assertIn("Verified-1", by_id)
+            self.assertEqual(by_id["Verified-1"]["input"], ["text", "image"])
+            self.assertNotIn("Active-Unverified", by_id)
+            self.assertNotIn("Unverified-2", by_id)
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            self.assertEqual(settings["defaultProvider"], "custom-provider")
+            self.assertEqual(settings["defaultModel"], "user-default-model")
+            self.assertEqual(settings["customSetting"], 7)
+            self.assertEqual(settings["extensions"], ["ext-x"])
+
+            available = reg._pi_available_models()
+            available_ids = {m["id"] for m in available}
+            self.assertIn("Verified-1", available_ids)
+            self.assertIn("kept-user-model", available_ids)
+            self.assertNotIn("ojasrun/active", available_ids)
+            verified_entry = next(m for m in available if m["id"] == "Verified-1")
+            self.assertEqual(verified_entry["input"], ["text", "image"])
+
+            restored = reg.connect("pi", {"restore_backup": True})
+            self.assertTrue(restored["ok"])
+            self.assertEqual(models_path.read_text(encoding="utf-8"), orig_models)
+            self.assertEqual(settings_path.read_text(encoding="utf-8"), orig_settings)
+            self.assertEqual(os.stat(models_path).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(settings_path).st_mode & 0o777, 0o600)
+            self.assertFalse(restored["connector"]["connected"])
+            self.assertFalse(restored["connector"]["metadata"]["rpc_verified"])
+            self.assertFalse(restored["connector"]["metadata"]["restore_available"])
+
+    def test_manual_and_skipped_results_do_not_claim_success(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reg = ConnectorRegistry(workspace=workspace, state_dir=root / "state")
+            with patch("harness.connectors._find_executable", return_value=Path("/usr/bin/true")):
+                claude = reg.connect("claude", {})
+            self.assertFalse(claude["ok"])
+            self.assertTrue(claude["skipped"])
+            self.assertTrue(claude["manual"])
+            self.assertIn("project", claude["message"].lower())
+
+            with patch("harness.connectors.HERMES_APP", root), \
+                 patch("harness.connectors._find_executable", return_value=None):
+                hermes = reg.connect("hermes", {})
+            self.assertFalse(hermes["ok"])
+            self.assertTrue(hermes["skipped"])
+            self.assertTrue(hermes["manual"])
+            self.assertIn("manual", hermes["message"].lower())
+
+            # Off/no opt-in batch result never reports success.
+            items = [
+                {"id": "opencode", "name": "OpenCode", "detected": True},
+                {"id": "hermes", "name": "Hermes Agent", "detected": False},
+            ]
+            with patch.object(reg, "list_connectors", return_value=items), \
+                 patch.object(reg, "connect", return_value={"ok": False, "skipped": True, "manual": True, "message": "manual"}):
+                report = reg.connect_all_available()
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["connected_count"], 0)
+            self.assertEqual(report["skipped_count"], 2)
+            self.assertEqual(report["manual_count"], 1)
 
 
 if __name__ == "__main__":

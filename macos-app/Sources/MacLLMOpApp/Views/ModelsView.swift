@@ -1,14 +1,24 @@
 import MacLLMOpCore
 import SwiftUI
 
+private struct ModelsLibraryGroup: Identifiable {
+    let id: String
+    let title: String
+    let entries: [LocalModelEntry]
+}
+
 struct ModelsView: View {
     @Environment(AppState.self) private var appState
     @State private var manualRepoId = ""
     @State private var showNarrowInspector = false
     @State private var showOnboardLogTail = false
+    @State private var librarySearch = ""
+    @State private var libraryFilter: ModelLibraryFilter = .all
+    @State private var showStorageSheet = false
+    @State private var expandedProgressDetails: Set<String> = []
 
     private var selectedLocal: LocalModelEntry? {
-        appState.localModels.first { $0.id == appState.selectedModelEntryId } ?? appState.localModels.first
+        appState.visibleLocalModels.first { $0.id == appState.selectedModelEntryId } ?? appState.visibleLocalModels.first
     }
 
     var body: some View {
@@ -51,7 +61,15 @@ struct ModelsView: View {
                     Divider()
                 }
 
-                // Queued post-download optimization banner
+                // Persistent model-specific setup cards remain visible on both tabs.
+                if !appState.setupProgressByModelId.isEmpty {
+                    setupProgressSection
+                        .padding(.horizontal, narrow ? 12 : 16)
+                        .padding(.vertical, 8)
+                    Divider()
+                }
+
+                // Queued post-download optimization banner (legacy compatibility)
                 if appState.modelsSubtab == .local,
                    let pendingId = appState.pendingVerifyModelId,
                    let pendingEntry = appState.localModels.first(where: { $0.id == pendingId }) {
@@ -110,6 +128,9 @@ struct ModelsView: View {
                     }
                     .frame(minWidth: 380, idealWidth: 440, minHeight: 420)
                 }
+            }
+            .sheet(isPresented: $showStorageSheet) {
+                storageSheet
             }
         }
     }
@@ -203,18 +224,31 @@ struct ModelsView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .disabled(appState.hasConflictingForUI)
                         }
-                        if appState.localModels.isEmpty {
+                        libraryControls
+                        let models = filteredLocalModels
+                        if appState.visibleLocalModels.isEmpty {
                             localEmptyState
+                        } else if models.isEmpty {
+                            noFilterMatchState
                         } else {
-                            ForEach(appState.localModels) { entry in
-                                Button {
-                                    appState.selectedModelEntryId = entry.id
-                                    showNarrowInspector = true
-                                } label: {
-                                    localModelRow(entry)
+                            ForEach(groupedModels(models)) { group in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(group.title)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(HarnessPalette.inkSecondary)
+                                        .padding(.top, 4)
+                                    ForEach(group.entries) { entry in
+                                        Button {
+                                            appState.selectedModelEntryId = entry.id
+                                            showNarrowInspector = true
+                                        } label: {
+                                            localModelRow(entry)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -232,20 +266,35 @@ struct ModelsView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .disabled(appState.hasConflictingForUI)
                         }
                         .padding(12)
+                        libraryControls
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
                         Divider()
-                        List(selection: Binding(
-                            get: { appState.selectedModelEntryId },
-                            set: { appState.selectedModelEntryId = $0 }
-                        )) {
-                            ForEach(appState.localModels) { entry in
-                                localModelRow(entry)
-                                    .tag(entry.id)
-                                    .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                        let models = filteredLocalModels
+                        if appState.visibleLocalModels.isEmpty {
+                            ScrollView { localEmptyState.padding(12) }
+                        } else if models.isEmpty {
+                            ScrollView { noFilterMatchState.padding(12) }
+                        } else {
+                            List(selection: Binding(
+                                get: { appState.selectedModelEntryId },
+                                set: { appState.selectedModelEntryId = $0 }
+                            )) {
+                                ForEach(groupedModels(models)) { group in
+                                    Section(group.title) {
+                                        ForEach(group.entries) { entry in
+                                            localModelRow(entry)
+                                                .tag(entry.id)
+                                                .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                                        }
+                                    }
+                                }
                             }
+                            .listStyle(.inset)
                         }
-                        .listStyle(.inset)
                     }
                     .frame(width: 340)
 
@@ -263,6 +312,108 @@ struct ModelsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+        }
+    }
+
+    private var libraryControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("Search models...", text: Binding(
+                    get: { librarySearch },
+                    set: { librarySearch = $0 }
+                ))
+                .textFieldStyle(.roundedBorder)
+                Button {
+                    showStorageSheet = true
+                } label: {
+                    Label("Storage", systemImage: "internaldrive")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ModelLibraryFilter.allCases) { filter in
+                        Button("\(filter.title) \(filterCount(filter))") {
+                            libraryFilter = filter
+                        }
+                        .buttonStyle(SelectionChipStyle(selected: libraryFilter == filter))
+                    }
+                }
+            }
+        }
+    }
+
+    private var filteredLocalModels: [LocalModelEntry] {
+        appState.visibleLocalModels.filter { entry in
+            guard ModelLibraryQuery.matches(entry: entry, query: librarySearch) else { return false }
+            let status = lifecycleStatus(for: entry)
+            return libraryFilter.matches(status: status, isDownloading: isDownloading(entry))
+        }
+    }
+
+    private func filterCount(_ filter: ModelLibraryFilter) -> Int {
+        appState.visibleLocalModels.filter {
+            ModelLibraryQuery.matches(entry: $0, query: librarySearch)
+                && filter.matches(status: lifecycleStatus(for: $0), isDownloading: isDownloading($0))
+        }.count
+    }
+
+    private func groupedModels(_ models: [LocalModelEntry]) -> [ModelsLibraryGroup] {
+        let conversational = models.filter { ModelAssetClassifier.kind(for: $0) == .conversational }
+        let others = models.filter { ModelAssetClassifier.kind(for: $0) != .conversational }
+        var result: [ModelsLibraryGroup] = []
+        if !conversational.isEmpty {
+            result.append(ModelsLibraryGroup(id: "conversational", title: "My Models", entries: conversational))
+        }
+        if !others.isEmpty {
+            result.append(ModelsLibraryGroup(id: "other", title: "Other Local Assets", entries: others))
+        }
+        return result
+    }
+
+    private var noFilterMatchState: some View {
+        SurfacePanel(padding: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("No models match this search or filter.")
+                    .font(.callout.weight(.medium))
+                Text("Clear the search or choose All to see every model.")
+                    .font(.caption)
+                    .foregroundStyle(HarnessPalette.inkSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func isDownloading(_ entry: LocalModelEntry) -> Bool {
+        let entryKey = ModelSetupIdentity.normalizeRepoId(entry.id)
+        return appState.hfDownloads.contains { job in
+            guard job.status == "downloading" else { return false }
+            if ModelSetupIdentity.normalizeRepoId(job.repoId) == entryKey { return true }
+            guard let path = entry.path, ModelSetupIdentity.isFilesystemPath(job.destDir) else { return false }
+            return ModelSetupIdentity.normalizePath(job.destDir) == ModelSetupIdentity.normalizePath(path)
+        }
+    }
+
+    private func lifecycleStatus(for entry: LocalModelEntry) -> ModelLifecycleStatus {
+        let progress = appState.setupProgress(for: entry.id)
+        let summary = appState.setupSyncSummary(for: entry.id)
+        let syncAttention = progress == nil && (summary?.needsAttention == true)
+        return ModelLifecycleClassifier.status(
+            for: entry,
+            progress: progress,
+            isDownloading: isDownloading(entry),
+            syncNeedsAttention: syncAttention
+        )
+    }
+
+    private func lifecycleTone(_ status: ModelLifecycleStatus) -> StatusPill.Tone {
+        switch status {
+        case .downloading, .optimizing, .active: return .accent
+        case .queued: return .warning
+        case .ready, .running: return .verified
+        case .needsSetup, .unsupported: return .neutral
+        case .needsAttention: return .warning
         }
     }
 
@@ -291,7 +442,9 @@ struct ModelsView: View {
     }
 
     private func localModelRow(_ entry: LocalModelEntry) -> some View {
-        HStack(spacing: 10) {
+        let status = lifecycleStatus(for: entry)
+        let progress = appState.setupProgress(for: entry.id)
+        return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(entry.name)
@@ -299,7 +452,7 @@ struct ModelsView: View {
                         .foregroundStyle(HarnessPalette.inkPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if entry.isActive {
+                    if entry.isActive && status != .active {
                         StatusPill(label: "Active", tone: .accent, showDot: false)
                     }
                 }
@@ -313,15 +466,15 @@ struct ModelsView: View {
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(HarnessPalette.inkSecondary)
                 }
+                if let progress, progress.state.isActive || progress.state.isTerminalProblem {
+                    Text(progress.summaryText)
+                        .font(.caption2)
+                        .foregroundStyle(progress.state.isTerminalProblem ? HarnessPalette.statusDanger : HarnessPalette.accentText)
+                        .lineLimit(1)
+                }
             }
             Spacer()
-            if entry.runtimeState == "running" || entry.live {
-                StatusPill(label: "Running", tone: .verified)
-            } else if entry.runtimeState == "on_demand" || entry.profileVerified == true {
-                StatusPill(label: "On demand", tone: .accent, showDot: false)
-            } else {
-                fitPill(entry.fit, label: entry.fit == "comfortable" ? "Fits" : entry.fitLabel)
-            }
+            StatusPill(label: status.label, tone: lifecycleTone(status), showDot: false)
         }
         .padding(.vertical, 2)
     }
@@ -331,19 +484,14 @@ struct ModelsView: View {
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
+                    let status = lifecycleStatus(for: entry)
                     HStack(spacing: 8) {
                         Text(entry.name)
                             .font(.title3.weight(.semibold))
                             .textSelection(.enabled)
-                        if entry.runtimeState == "running" || entry.live {
-                            StatusPill(label: "Running", tone: .verified)
-                        } else if entry.runtimeState == "on_demand" || entry.profileVerified == true {
-                            StatusPill(label: "On demand", tone: .accent, showDot: false)
-                        } else {
-                            StatusPill(label: "Stopped", tone: .neutral, showDot: false)
-                        }
-                        if entry.isActive {
-                            StatusPill(label: "Active", tone: .accent)
+                        StatusPill(label: status.label, tone: lifecycleTone(status), showDot: false)
+                        if entry.isActive && status != .active {
+                            StatusPill(label: "Active", tone: .accent, showDot: false)
                         }
                     }
                     Text("Source: \(entry.source.replacingOccurrences(of: "_", with: " "))")
@@ -353,37 +501,44 @@ struct ModelsView: View {
                 Spacer()
             }
 
-            // Action buttons
+            // Action buttons (context-aware for this exact model)
             let isServing = appState.servingModelIds.contains(entry.id)
-            let isKnownOptimized = entry.live || entry.profileVerified == true
+            let progress = appState.setupProgress(for: entry.id)
+            let action = ModelPrimaryActionResolver.primaryAction(
+                for: entry,
+                progress: progress,
+                isDownloading: isDownloading(entry),
+                onboarding: appState.setupOnboardResult(for: entry.id)
+            )
+            let actionActive = isServing || progress?.state.isActive == true
             HStack(spacing: 10) {
                 Button {
-                    Task { _ = await appState.onboardAndSyncModel(entry, force: false) }
+                    performPrimaryAction(action, for: entry)
                 } label: {
                     HStack(spacing: 6) {
-                        if isServing {
+                        if actionActive {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: isKnownOptimized ? "bolt.circle.fill" : "wand.and.stars")
+                            Image(systemName: primaryActionSymbol(action))
                         }
-                        Text(isServing ? "Activating..." : (isKnownOptimized ? "Activate & Sync" : "Optimize & Add to Harnesses"))
+                        Text(actionActive ? (progress?.summaryText ?? "Setting up...") : action.title)
                     }
                 }
                 .buttonStyle(PrimaryActionButtonStyle())
-                .disabled(isServing || (entry.path == nil && !entry.live))
-                .help(entry.path == nil && !entry.live ? "No local weight directory recorded for this model." : "Run live memory preflight, activate in OjasRun, verify capabilities, and sync connected harnesses.")
+                .disabled(actionActive || primaryActionDisabled(action, for: entry))
+                .help(primaryActionHelp(action, for: entry))
 
                 Button {
-                    Task {
-                        if await appState.selectModel(entry) {
-                            showNarrowInspector = false
-                            appState.selectedSection = .optimize
-                        }
-                    }
+                    // Opening Advanced Tuning targets this model for editing only; it never
+                    // changes the app's active model selection.
+                    appState.tuningModelId = entry.id
+                    showNarrowInspector = false
+                    appState.selectedSection = .optimize
                 } label: {
                     Label("Advanced Tuning", systemImage: "slider.horizontal.3")
                 }
                 .buttonStyle(.bordered)
+                .help("Open tuning settings for \(entry.name) without changing the active model.")
 
                 if let path = entry.path {
                     Button("Reveal in Finder") {
@@ -398,15 +553,53 @@ struct ModelsView: View {
                 capabilityPillsRow(caps)
             }
 
-            // Live preflight check panel
-            if let pf = appState.lastPreflightByModelId[entry.id] {
+            // Live preflight check panel (strictly this model's report)
+            if let pf = appState.setupPreflight(for: entry.id) {
                 preflightPanel(pf, entry: entry, isServing: isServing)
             }
 
-            // Staged activation & harness sync result card
-            if let res = appState.lastOnboardResult {
+            // Staged activation & harness sync result card (strictly this model's result)
+            if let res = appState.setupOnboardResult(for: entry.id) {
                 onboardResultPanel(res, entry: entry, isServing: isServing)
             }
+
+            if let progress = progress, !progress.state.isActive,
+               progress.state.isTerminalProblem || progress.state == .cancelled,
+               let error = progress.errorMessage, !error.isEmpty,
+               appState.setupOnboardResult(for: entry.id) == nil {
+                SurfacePanel(padding: 12) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(HarnessPalette.statusDanger)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(progress.state == .blocked ? "Blocked by memory check" : "Setup needs attention")
+                                .font(.callout.weight(.semibold))
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                                .textSelection(.enabled)
+                        }
+                        Spacer()
+                        Button("Retry") {
+                            Task { _ = await appState.retryModelSetup(entry) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(appState.hasConflictingForUI)
+                        if progress.state == .blocked && appState.canForceActivate(entry.id) {
+                            Button("Force This Model") {
+                                Task { _ = await appState.retryModelSetup(entry, force: true) }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(appState.hasConflictingForUI)
+                        }
+                    }
+                }
+            }
+
+            // Built-in local-only Test Model
+            testModelPanel(entry)
 
             if let serveErr = appState.modelServeErrors[entry.id], !serveErr.isEmpty {
                 SurfacePanel(padding: 12) {
@@ -501,6 +694,460 @@ struct ModelsView: View {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - Context actions, Test Model & persistent progress cards
+
+    private func localEntry(for modelId: String) -> LocalModelEntry? {
+        let key = ModelSetupIdentity.normalizeModelId(modelId)
+        return appState.localModels.first { ModelSetupIdentity.normalizeModelId($0.id) == key }
+    }
+
+    private func primaryActionSymbol(_ action: ModelPrimaryAction) -> String {
+        switch action {
+        case .downloadAndOptimize, .optimizeAndAdd: return "wand.and.stars"
+        case .viewQueue: return "clock"
+        case .activate, .retrySetup, .retrySync: return "bolt.circle.fill"
+        case .testModel: return "checkmark.bubble"
+        case .viewCompatibility: return "info.circle"
+        }
+    }
+
+    private func primaryActionHelp(_ action: ModelPrimaryAction, for entry: LocalModelEntry) -> String {
+        if entry.path == nil && !entry.live {
+            return "No local weight directory recorded for this model."
+        }
+        switch action {
+        case .downloadAndOptimize, .optimizeAndAdd:
+            return "Run memory preflight, optimize, load, verify capabilities and sync connected harnesses."
+        case .viewQueue:
+            return "This model already has setup work in progress or waiting."
+        case .activate, .retrySetup:
+            return "Continue setup for this model using the shared download/import pipeline."
+        case .testModel:
+            return "Send a prompt to the active local model only."
+        case .retrySync:
+            return "Retry harness synchronization without re-optimizing the model."
+        case .viewCompatibility:
+            return "This model is not compatible with the intended workload."
+        }
+    }
+
+    private func primaryActionDisabled(_ action: ModelPrimaryAction, for entry: LocalModelEntry) -> Bool {
+        if appState.hasConflictingForUI { return true }
+        switch action {
+        case .viewQueue, .viewCompatibility, .downloadAndOptimize:
+            return true
+        case .testModel:
+            return testDisabledReason(for: entry) != nil
+        case .optimizeAndAdd, .activate, .retrySetup, .retrySync:
+            return (entry.path == nil && !entry.live) || isDownloading(entry)
+        }
+    }
+
+    private func performPrimaryAction(_ action: ModelPrimaryAction, for entry: LocalModelEntry) {
+        switch action {
+        case .optimizeAndAdd, .activate:
+            Task { _ = await appState.onboardAndSyncModel(entry) }
+        case .retrySetup:
+            Task { _ = await appState.retryModelSetup(entry) }
+        case .retrySync:
+            Task { _ = await appState.retryModelSync(entry) }
+        case .testModel:
+            Task { _ = await appState.runModelTest() }
+        case .viewQueue, .viewCompatibility, .downloadAndOptimize:
+            break
+        }
+    }
+
+    private func testDisabledReason(for entry: LocalModelEntry) -> String? {
+        guard let endpoint = appState.activeEndpoint else {
+            return "No active model endpoint is available."
+        }
+        guard ModelSetupIdentity.normalizeModelId(endpoint.modelId) == ModelSetupIdentity.normalizeModelId(entry.id) else {
+            return "Activate this local model to test it."
+        }
+        guard entry.runtimeState == "running" || entry.live else {
+            return "The engine has not reported this model as running."
+        }
+        if let reason = ModelTestEndpointGuard.rejectionReason(for: endpoint) {
+            return reason
+        }
+        if appState.isRuntimeBusy {
+            return "Wait for the current setup or configuration operation to finish."
+        }
+        return nil
+    }
+
+    private func testModelPanel(_ entry: LocalModelEntry) -> some View {
+        let reason = testDisabledReason(for: entry)
+        let inFlight = appState.isModelTestInFlight(entry.id)
+        let result = appState.modelTestResult(for: entry.id)
+        return SurfacePanel(padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Test Model")
+                        .font(.callout.weight(.semibold))
+                    StatusPill(label: "Local only", tone: .neutral, showDot: false)
+                    Spacer()
+                    if inFlight {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                TextField("Prompt", text: Binding(
+                    get: { appState.modelTestPrompt },
+                    set: { appState.modelTestPrompt = $0 }
+                ))
+                .textFieldStyle(.roundedBorder)
+                HStack(spacing: 8) {
+                    Button(inFlight ? "Testing..." : "Test Model") {
+                        Task { _ = await appState.runModelTest() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(inFlight || reason != nil)
+                    Text(reason ?? "Runs only the active local model through its loopback endpoint; never falls back to cloud.")
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                        .lineLimit(2)
+                }
+                if let result {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            StatusPill(label: result.ok ? "Passed" : "Failed", tone: result.ok ? .verified : .danger, showDot: false)
+                            if let latency = result.latencyMs {
+                                Text(MetricFormatting.latencyMs(latency))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                            }
+                            if let tps = result.tokensPerSecond {
+                                Text(String(format: "%.1f tok/s", tps))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                            }
+                            if let tokens = result.completionTokens {
+                                Text("\(tokens) tokens")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                            }
+                        }
+                        if let reply = result.reply, !reply.isEmpty {
+                            Text(reply)
+                                .font(.caption)
+                                .foregroundStyle(HarnessPalette.inkPrimary)
+                                .textSelection(.enabled)
+                        }
+                        if let error = result.error, !error.isEmpty {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(HarnessPalette.statusDanger)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var setupProgressSection: some View {
+        let all = Array(appState.setupProgressByModelId.values)
+        let active = all.filter { $0.state.isActive }.sorted { $0.createdAt < $1.createdAt }
+        let problems = all
+            .filter { $0.state.isTerminalProblem || $0.state == .cancelled }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        let latestReady = all
+            .filter { $0.state == .ready }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .prefix(1)
+        let ordered = active + problems + Array(latestReady)
+        if !ordered.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Model setup")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                    if appState.setupQueue.count > 0 {
+                        Text("\(appState.setupQueue.count) queued")
+                            .font(.caption2)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                    }
+                    Spacer()
+                }
+                ForEach(ordered) { progress in
+                    setupProgressCard(progress)
+                }
+            }
+        }
+    }
+
+    private func progressTone(_ state: ModelSetupProgressState) -> StatusPill.Tone {
+        switch state {
+        case .queued: return .warning
+        case .running: return .accent
+        case .ready: return .verified
+        case .needsAttention, .blocked, .failed: return state == .failed || state == .blocked ? .danger : .warning
+        case .cancelled: return .neutral
+        }
+    }
+
+    private func progressStateLabel(_ state: ModelSetupProgressState) -> String {
+        switch state {
+        case .queued: return "Queued"
+        case .running: return "Optimizing"
+        case .ready: return "Ready"
+        case .needsAttention: return "Needs Attention"
+        case .blocked: return "Blocked"
+        case .failed: return "Failed"
+        case .cancelled: return "Cancelled"
+        }
+    }
+
+    private func stageSymbol(_ state: ModelSetupStageState) -> (symbol: String, color: Color) {
+        switch state {
+        case .pending: return ("circle", HarnessPalette.inkSecondary)
+        case .inProgress: return ("circle.dotted", HarnessPalette.accentBlue)
+        case .completed: return ("checkmark.circle.fill", HarnessPalette.statusVerified)
+        case .failed, .blocked: return ("xmark.octagon.fill", HarnessPalette.statusDanger)
+        case .skipped: return ("minus.circle", HarnessPalette.inkSecondary)
+        }
+    }
+
+    private func setupProgressCard(_ progress: ModelSetupProgress) -> some View {
+        let entry = localEntry(for: progress.modelId)
+        let detailsExpanded = Binding<Bool>(
+            get: { expandedProgressDetails.contains(progress.id) },
+            set: { value in
+                if value { expandedProgressDetails.insert(progress.id) }
+                else { expandedProgressDetails.remove(progress.id) }
+            }
+        )
+        return SurfacePanel(padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(progress.title)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    StatusPill(label: progressStateLabel(progress.state), tone: progressTone(progress.state), showDot: false)
+                    Spacer()
+                    if progress.source == .download {
+                        StatusPill(label: "Download", tone: .neutral, showDot: false)
+                    } else if progress.source == .imported {
+                        StatusPill(label: "Import", tone: .neutral, showDot: false)
+                    }
+                }
+                Text(progress.summaryText)
+                    .font(.caption)
+                    .foregroundStyle(progress.state.isTerminalProblem ? HarnessPalette.statusDanger : HarnessPalette.inkSecondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(progress.stages) { stage in
+                        HStack(alignment: .top, spacing: 8) {
+                            if stage.state == .inProgress {
+                                ProgressView().controlSize(.mini).frame(width: 14)
+                            } else {
+                                let visual = stageSymbol(stage.state)
+                                Image(systemName: visual.symbol)
+                                    .font(.caption)
+                                    .foregroundStyle(visual.color)
+                                    .frame(width: 14)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(stage.kind.title)
+                                    .font(.caption.weight(stage.state == .inProgress ? .semibold : .regular))
+                                    .foregroundStyle(stage.state == .pending || stage.state == .skipped ? HarnessPalette.inkSecondary : HarnessPalette.inkPrimary)
+                                if let detail = stage.detail, !detail.isEmpty {
+                                    Text(detail)
+                                        .font(.caption2)
+                                        .foregroundStyle(stage.state == .failed || stage.state == .blocked ? HarnessPalette.statusDanger : HarnessPalette.inkSecondary)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            Spacer()
+                        }
+                    }
+                }
+                if let error = progress.errorMessage, !error.isEmpty {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.statusDanger)
+                        .textSelection(.enabled)
+                }
+                HStack(spacing: 8) {
+                    if progress.state.isActive, progress.canCancel {
+                        Button("Cancel") {
+                            appState.cancelModelSetup(progress.modelId)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    } else if progress.state.isTerminalProblem || progress.state == .cancelled {
+                        if let entry {
+                            if progress.state == .needsAttention {
+                                Button("Retry Sync") {
+                                    Task { _ = await appState.retryModelSync(entry) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(appState.hasConflictingForUI)
+                            } else {
+                                Button("Retry Setup") {
+                                    Task { _ = await appState.retryModelSetup(entry) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(appState.hasConflictingForUI)
+                            }
+                            if progress.state == .blocked && appState.canForceActivate(progress.modelId) {
+                                Button("Force This Model") {
+                                    Task { _ = await appState.retryModelSetup(entry, force: true) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(appState.hasConflictingForUI)
+                                .help("Overrides the memory preflight only for \(progress.modelName).")
+                            }
+                        } else if progress.source == .download {
+                            Button("Retry Download") {
+                                Task { await appState.startHFDownload(repoId: progress.modelId) }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        Button("Dismiss") {
+                            appState.dismissModelSetupResult(for: progress.modelId)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    } else if progress.state == .ready {
+                        Button("Dismiss") {
+                            appState.dismissModelSetupResult(for: progress.modelId)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    if let tail = progress.logTail, !tail.isEmpty {
+                        Button(detailsExpanded.wrappedValue ? "Hide Details" : "View Details") {
+                            detailsExpanded.wrappedValue.toggle()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    Spacer()
+                }
+                if detailsExpanded.wrappedValue, let tail = progress.logTail, !tail.isEmpty {
+                    Text(tail)
+                        .font(.caption2.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(HarnessPalette.canvas))
+                }
+            }
+        }
+    }
+
+    // MARK: - Storage sheet (non-destructive)
+
+    private var storageSheet: some View {
+        let summary = appState.storageSummary
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Storage management")
+                        .font(.headline)
+                    Text("Hide models from the library view and reveal them again later. Nothing is deleted from disk.")
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                }
+                Spacer()
+                Button("Close") {
+                    showStorageSheet = false
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(16)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    SurfacePanel(padding: 12) {
+                        HStack(spacing: 20) {
+                            storageStat("Visible", "\(summary.visibleCount)", MetricFormatting.gigabytes(summary.visibleSizeGb))
+                            storageStat("Hidden", "\(summary.hiddenCount)", MetricFormatting.gigabytes(summary.hiddenSizeGb))
+                            storageStat("On disk total", "\(appState.localModels.count)", MetricFormatting.gigabytes(summary.totalSizeGb))
+                            if summary.unmeasuredCount > 0 {
+                                storageStat("Unmeasured", "\(summary.unmeasuredCount)", "size unknown")
+                            }
+                            Spacer()
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Downloaded models and local assets")
+                            .font(.callout.weight(.semibold))
+                        ForEach(appState.localModels) { entry in
+                            let hidden = isModelHidden(entry)
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(entry.name)
+                                            .font(.callout.weight(.medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        if hidden {
+                                            StatusPill(label: "Hidden", tone: .neutral, showDot: false)
+                                        }
+                                    }
+                                    Text("\(entry.id) · \(MetricFormatting.gigabytes(entry.sizeGb))")
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(HarnessPalette.inkSecondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer()
+                                Button(hidden ? "Reveal" : "Hide") {
+                                    if hidden { appState.revealModelInLibrary(entry) }
+                                    else { appState.hideModelFromLibrary(entry) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                if let path = entry.path {
+                                    Button("Reveal in Finder") {
+                                        appState.revealInFinder(path)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            Divider()
+                        }
+                    }
+                    SurfacePanel(padding: 12) {
+                        Text("Non-destructive by design: hiding removes the item only from the visible library using local app state. It never moves or deletes model files, caches, or cached profiles.")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .frame(minWidth: 540, idealWidth: 620, minHeight: 440)
+    }
+
+    private func isModelHidden(_ entry: LocalModelEntry) -> Bool {
+        appState.hiddenModelIds.contains(ModelSetupIdentity.normalizeModelId(entry.id))
+    }
+
+    private func storageStat(_ label: String, _ count: String, _ size: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(HarnessPalette.inkSecondary)
+            Text(count)
+                .font(.callout.monospacedDigit().weight(.semibold))
+            Text(size)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(HarnessPalette.inkSecondary)
         }
     }
 
@@ -637,12 +1284,9 @@ struct ModelsView: View {
                     SurfacePanel(padding: 0) {
                         VStack(spacing: 0) {
                             ForEach(Array(appState.hfResults.enumerated()), id: \.element.id) { idx, item in
-                                let alreadyLocal = appState.localModels.contains {
-                                    $0.id.lowercased() == item.repoId.lowercased()
-                                        || $0.name.lowercased() == item.repoId.split(separator: "/").last.map { String($0).lowercased() }
-                                }
+                                let alreadyLocal = ModelSetupIdentity.isRepoInLibrary(item.repoId, models: appState.localModels)
                                 let isDownloading = appState.hfDownloads.contains {
-                                    $0.repoId == item.repoId && $0.status == "downloading"
+                                    ModelSetupIdentity.normalizeRepoId($0.repoId) == ModelSetupIdentity.normalizeRepoId(item.repoId) && $0.status == "downloading"
                                 }
                                 let tooLarge = item.fit == "too_large"
                                 HStack(spacing: 10) {
@@ -672,7 +1316,7 @@ struct ModelsView: View {
                                     }
                                     Spacer()
                                     fitPill(item.fit, label: item.fit == "comfortable" ? "Fits" : item.fitLabel)
-                                    Button(isDownloading ? "Downloading" : (alreadyLocal ? "Redownload" : "Download & Optimize")) {
+                                    Button(HFDownloadActionLabel.title(isDownloading: isDownloading, alreadyLocal: alreadyLocal, autoOptimize: appState.autoOptimizeAfterDownload)) {
                                         Task { await appState.startHFDownload(repoId: item.repoId) }
                                     }
                                     .buttonStyle(.bordered)
@@ -751,7 +1395,7 @@ struct ModelsView: View {
     private func preflightPanel(_ pf: PreflightReport, entry: LocalModelEntry, isServing: Bool) -> some View {
         let tone: StatusPill.Tone = pf.status == "block" ? .danger : (pf.status == "warn" ? .warning : .verified)
         let title: String = pf.status == "block" ? "Preflight Blocked" : (pf.status == "warn" ? "Preflight Warning" : "Preflight Ready")
-        let showForce = pf.status == "block" || appState.lastOnboardResult?.blockedByPreflight == true
+        let showForce = appState.canForceActivate(entry.id)
         return SurfacePanel(padding: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -813,42 +1457,59 @@ struct ModelsView: View {
     }
 
     private func onboardResultPanel(_ res: OnboardSyncResponse, entry: LocalModelEntry, isServing: Bool) -> some View {
-        let engineOk = res.engineActivated == true
-        let hasSyncIssues = (res.harnessSync?.results ?? []).contains { !$0.ok && !$0.skipped }
+        let engineOk = res.engineActivated == true || (res.engineActivated == nil && res.ok)
+        let syncSummary = ModelSetupSyncSummary(report: res.harnessSync)
+        let hasSyncIssues = syncSummary.failedCount > 0
+        let badgeLabel: String = {
+            if !engineOk { return res.blockedByPreflight == true ? "Blocked" : "Failed" }
+            if syncSummary.isFullSuccess { return "Activated & Synced" }
+            if syncSummary.failedCount > 0 && syncSummary.syncedCount == 0 { return "Engine OK · Sync Failed" }
+            if syncSummary.failedCount > 0 { return "Engine OK · Sync Issues" }
+            if syncSummary.syncedCount > 0 && syncSummary.skippedCount > 0 { return "Engine OK · Some Skipped" }
+            return "Engine OK · No Harnesses Synced"
+        }()
+        let badgeTone: StatusPill.Tone = {
+            if !engineOk { return .danger }
+            if syncSummary.isFullSuccess { return .verified }
+            if hasSyncIssues { return .danger }
+            return .warning
+        }()
         return SurfacePanel(padding: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text("Last activation result")
                         .font(.callout.weight(.semibold))
-                    StatusPill(
-                        label: engineOk ? (hasSyncIssues ? "Engine OK · Sync Needed" : "Activated & Synced") : (res.blockedByPreflight == true ? "Blocked" : "Failed"),
-                        tone: engineOk ? (hasSyncIssues ? .warning : .verified) : .danger
-                    )
+                    StatusPill(label: badgeLabel, tone: badgeTone)
                     Spacer()
-                    if engineOk || hasSyncIssues {
+                    if engineOk && syncSummary.needsAttention {
                         Button("Retry Harness Sync") {
-                            Task { await appState.syncAllHarnesses() }
+                            Task { _ = await appState.retryModelSync(entry) }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
-                        .disabled(appState.isSyncingHarnesses)
+                        .disabled(appState.hasConflictingForUI)
                     }
-                    if res.blockedByPreflight == true {
+                    if res.blockedByPreflight == true && appState.canForceActivate(entry.id) {
                         Button("Activate Anyway (Force)") {
                             Task { _ = await appState.onboardAndSyncModel(entry, force: true) }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
-                        .disabled(isServing)
+                        .disabled(isServing || appState.hasConflictingForUI)
                     }
                     Button {
-                        appState.lastOnboardResult = nil
+                        appState.dismissModelSetupResult(for: entry.id)
                     } label: {
                         Image(systemName: "xmark")
                             .font(.caption2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss activation result")
+                }
+                if engineOk && syncSummary.needsAttention {
+                    Text(syncSummary.detailText)
+                        .font(.caption)
+                        .foregroundStyle(hasSyncIssues ? HarnessPalette.statusDanger : HarnessPalette.statusWarning)
                 }
 
                 // Engine stage

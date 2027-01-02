@@ -13,6 +13,11 @@ struct ConnectorsView: View {
     @State private var copyResetTask: Task<Void, Never>?
     @State private var showConfigSnippet = false
     @State private var narrowNavPath: [String] = []
+    @State private var pendingRestoreConnectorId: String?
+
+    private var operationsBusy: Bool {
+        appState.isConnectingAll || appState.isSyncingHarnesses || !appState.busyConnectorIds.isEmpty
+    }
 
     private func seedPiFromActiveEndpoint() {
         guard let active = appState.activeEndpoint else { return }
@@ -55,7 +60,7 @@ struct ConnectorsView: View {
                                 Task { await appState.connectConnector(current.id, options: opts) }
                             }
                             .buttonStyle(PrimaryActionButtonStyle(compact: true))
-                            .disabled(appState.busyConnectorIds.contains(current.id))
+                            .disabled(operationsBusy)
                         }
                         Button("Copy URL") {
                             copyToClipboard(active.baseUrl)
@@ -198,6 +203,22 @@ struct ConnectorsView: View {
         .sheet(isPresented: $state.showConnectAllReport) {
             connectAllReportSheet
         }
+        .alert(
+            "Restore pre-connect configuration?",
+            isPresented: Binding(
+                get: { pendingRestoreConnectorId != nil },
+                set: { if !$0 { pendingRestoreConnectorId = nil } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) { pendingRestoreConnectorId = nil }
+            Button("Restore Backup", role: .destructive) {
+                guard let cid = pendingRestoreConnectorId else { return }
+                pendingRestoreConnectorId = nil
+                Task { await appState.connectConnector(cid, options: ["restore_backup": true]) }
+            }
+        } message: {
+            Text("This restores the exact configuration saved before the first connect (file permissions included) and disables automatic writes. Existing changes made after connecting will be overwritten.")
+        }
     }
 
     private var connectAllReportSheet: some View {
@@ -210,10 +231,13 @@ struct ConnectorsView: View {
                     .buttonStyle(PrimaryActionButtonStyle(compact: true))
             }
             if let report = appState.connectAllReport {
+                Text("\(report.connectedCount) connected · \(report.results.filter({ $0.skipped }).count) skipped/manual · \(report.results.filter({ !$0.ok && !$0.skipped }).count) failed")
+                    .font(.caption)
+                    .foregroundStyle(HarnessPalette.inkSecondary)
                 ForEach(report.results) { res in
                     HStack(alignment: .top, spacing: 10) {
                         StatusPill(
-                            label: res.ok ? "OK" : (res.skipped ? "Skipped" : "Failed"),
+                            label: res.ok ? "Connected" : (res.skipped ? "Skipped/Manual" : "Failed"),
                             tone: res.ok ? .verified : (res.skipped ? .neutral : .danger)
                         )
                         VStack(alignment: .leading, spacing: 2) {
@@ -265,7 +289,8 @@ struct ConnectorsView: View {
                     Text(appState.isConnectingAll ? "Working..." : "Connect all")
                 }
                 .buttonStyle(PrimaryActionButtonStyle(compact: true))
-                .disabled(!appState.bridgeConnected || appState.isConnectingAll)
+                .disabled(!appState.bridgeConnected || operationsBusy)
+                .help("Explicitly probes installed harnesses and writes config only when you confirm. Automatic registration remains off unless you opt in per harness.")
             }
             if driftedCount > 0 || downstreamHarnesses.contains(where: { $0.id == "opencode" || $0.id == "pi" }) {
                 Button {
@@ -273,12 +298,13 @@ struct ConnectorsView: View {
                 } label: {
                     HStack(spacing: 5) {
                         if appState.isSyncingHarnesses { ProgressView().controlSize(.small) }
-                        Text(driftedCount > 0 ? "Sync All Drifted (\(driftedCount))" : "Sync All Harnesses")
+                        Text("Sync Opted-In Harnesses")
                     }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!appState.bridgeConnected || appState.isSyncingHarnesses)
+                .disabled(!appState.bridgeConnected || operationsBusy)
+                .help("Only OpenCode and Pi with automatic registration enabled are synced. Manual or disabled harnesses are reported as skipped, never as success.")
             }
         }
     }
@@ -309,6 +335,7 @@ struct ConnectorsView: View {
     @ViewBuilder
     private func inspector(for item: ConnectorItem) -> some View {
         let isBusy = appState.busyConnectorIds.contains(item.id)
+        let actionDisabled = isBusy || appState.isConnectingAll || appState.isSyncingHarnesses || !appState.busyConnectorIds.isEmpty
         VStack(alignment: .leading, spacing: 18) {
             // Identity header
             HStack(alignment: .top, spacing: 12) {
@@ -326,37 +353,38 @@ struct ConnectorsView: View {
                 Spacer()
             }
 
-            // Primary action buttons
+            // Primary/secondary action hierarchy: one clear primary action, secondary utility actions.
             HStack(spacing: 8) {
-                if item.detected {
-                    let isConfigSyncHarness = (item.id == "opencode" || item.id == "pi")
-                    let primaryLabel = (isConfigSyncHarness && (item.syncState == "drifted" || item.connected))
-                        ? "Sync Config"
-                        : (item.connected ? "Re-verify" : "Connect")
+                if item.detected && item.id != "claude" {
                     Button {
                         Task { await appState.connectConnector(item.id) }
                     } label: {
                         HStack(spacing: 6) {
                             if isBusy { ProgressView().controlSize(.small) }
-                            Text(primaryLabel)
+                            Text(primaryActionLabel(for: item))
                         }
                     }
                     .buttonStyle(PrimaryActionButtonStyle())
-                    .disabled(isBusy)
+                    .disabled(actionDisabled)
+                    .help(primaryActionHint(for: item))
+                }
 
+                if item.detected {
                     Button("Test") {
                         Task { await appState.testConnector(item.id) }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(isBusy)
+                    .disabled(actionDisabled)
+                    .help("Read-only check of installation, config, and reachability.")
+                }
 
-                    if item.connected {
-                        Button("Disconnect") {
-                            Task { await appState.disconnectConnector(item.id) }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(isBusy)
+                if item.connected {
+                    Button("Disconnect") {
+                        Task { await appState.disconnectConnector(item.id) }
                     }
+                    .buttonStyle(.bordered)
+                    .disabled(actionDisabled)
+                    .help("Stops automatic writes and preserves existing configuration. Use Restore Backup to revert it.")
                 }
 
                 if item.canLaunch, let appPath = item.appPath {
@@ -364,6 +392,7 @@ struct ConnectorsView: View {
                         appState.launchApp(path: appPath)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(actionDisabled)
                 }
 
                 Button(copiedConfigId == item.id ? "Copied" : "Copy config") {
@@ -377,6 +406,29 @@ struct ConnectorsView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+            }
+
+            if let error = item.lastError, !error.isEmpty {
+                SurfacePanel(padding: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.octagon.fill")
+                                .foregroundStyle(HarnessPalette.statusDanger)
+                            Text("Last action needs attention")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(HarnessPalette.inkPrimary)
+                        }
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(HarnessPalette.inkPrimary)
+                        Text(item.detected
+                             ? "Fix the issue above, then click Test or \(primaryActionLabel(for: item)) to retry. Existing configuration was left unchanged unless the message says it was written."
+                             : "Install the harness and make it available on PATH, then click Test to re-check.")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             if let drift = item.driftDetails, !drift.isEmpty {
@@ -394,6 +446,9 @@ struct ConnectorsView: View {
                                 .font(.caption)
                                 .foregroundStyle(HarnessPalette.inkSecondary)
                         }
+                        Text("Drift is only a warning: nothing was written automatically. Opt in to automatic registration or click \(primaryActionLabel(for: item)) to update explicitly.")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -422,6 +477,9 @@ struct ConnectorsView: View {
                     if let latency = item.healthLatencyMs {
                         factRow("Health latency", String(format: "%.1f ms", latency))
                     }
+                    if let synced = item.connectorLastSynced {
+                        factRow("Last synced", MetricFormatting.relativeTimestamp(synced))
+                    }
                     if let path = item.executablePath ?? item.appPath {
                         HStack(alignment: .top) {
                             Text("Location")
@@ -440,6 +498,140 @@ struct ConnectorsView: View {
                             .font(.caption)
                         }
                     }
+                }
+            }
+
+            if item.role != "runtime_provider" && item.id != "local-models" {
+                if item.connectorAutoRegisterSupported {
+                    SurfacePanel(padding: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("Automatic model registration")
+                                    .font(.headline)
+                                Spacer()
+                                StatusPill(
+                                    label: item.connectorAutoRegisterEnabled ? "Opted in" : "Manual / off",
+                                    tone: item.connectorAutoRegisterEnabled ? .verified : .neutral,
+                                    showDot: false
+                                )
+                            }
+                            Toggle(isOn: autoRegisterBinding(for: item)) {
+                                Text("Append newly verified models automatically")
+                                    .font(.callout.weight(.medium))
+                            }
+                            .toggleStyle(.switch)
+                            .disabled(actionDisabled || !item.detected)
+                            Text("Off by default. Only this explicit opt-in lets Sync Opted-In Harnesses and future verified model updates write config. Detection, drift, and model selection never opt you in. Manual Connect writes the current verified models once; existing entries, defaults, and verified identities are preserved.")
+                                .font(.caption)
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    SurfacePanel(padding: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Manual setup")
+                                    .font(.headline)
+                                Spacer()
+                                StatusPill(label: "Manual", tone: .neutral, showDot: false)
+                            }
+                            Text("\(item.name) does not support automatic model registration. Configure it manually; sync results report it as manual/skipped rather than synced, and this connector never edits its files automatically.")
+                                .font(.callout)
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+
+            if item.connectorAutoRegisterSupported || !item.connectorAvailableModels.isEmpty {
+                let models = item.connectorAvailableModels
+                SurfacePanel(padding: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Available models")
+                                .font(.headline)
+                            Spacer()
+                            StatusPill(
+                                label: models.isEmpty ? "None registered" : "\(models.count) model(s)",
+                                tone: models.isEmpty ? .neutral : .verified,
+                                showDot: !models.isEmpty
+                            )
+                        }
+                        if models.isEmpty {
+                            Text(item.connected
+                                 ? "No individual verified models are registered yet. Connect with an active verified model, or enable automatic registration to append newly verified models."
+                                 : "Connect \(item.name) to register verified models. Available models appear here from its connector-managed config.")
+                                .font(.callout)
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                        } else {
+                            ForEach(models) { model in
+                                HStack(alignment: .top, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(model.name)
+                                            .font(.callout.weight(.medium))
+                                            .foregroundStyle(HarnessPalette.inkPrimary)
+                                        Text(model.slug.map { "\($0) · \(model.id)" } ?? model.id)
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(HarnessPalette.inkSecondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        if let context = model.context {
+                                            Text("ctx \(context)")
+                                                .font(.caption2.monospaced())
+                                                .foregroundStyle(HarnessPalette.inkSecondary)
+                                        }
+                                        Text(model.capabilitySummary)
+                                            .font(.caption2)
+                                            .foregroundStyle(HarnessPalette.inkSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        Text("Read from \(item.id == "opencode" ? "opencode.jsonc" : "Pi models.json"). Existing user models and defaults are preserved.")
+                            .font(.caption2)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            if item.connectorRestoreAvailable || item.connectorBackupAvailable {
+                SurfacePanel(padding: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Backup & restore")
+                                .font(.headline)
+                            Spacer()
+                            StatusPill(
+                                label: item.connectorRestoreAvailable ? "Restore available" : "No backup",
+                                tone: item.connectorRestoreAvailable ? .accent : .neutral,
+                                showDot: false
+                            )
+                        }
+                        if let path = item.connectorBackupPath {
+                            Text(path)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                                .textSelection(.enabled)
+                        }
+                        Text(item.connectorBackupAvailable
+                             ? "A pre-connect backup exists. Restore writes the exact original bytes and file permissions back, then disables automatic writes."
+                             : "No pre-connect file existed. Restore removes connector-created config and disables automatic writes.")
+                            .font(.callout)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                        HStack {
+                            Spacer()
+                            Button("Restore Backup...") {
+                                pendingRestoreConnectorId = item.id
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(actionDisabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
@@ -516,6 +708,40 @@ struct ConnectorsView: View {
         }
     }
 
+    private func primaryActionLabel(for item: ConnectorItem) -> String {
+        if item.id == "opencode" || item.id == "pi" {
+            if item.connected {
+                return item.syncState == "drifted" ? "Sync config now" : "Re-verify & write config"
+            }
+            return "Connect & write config"
+        }
+        return item.connected ? "Re-verify" : "Connect"
+    }
+
+    private func primaryActionHint(for item: ConnectorItem) -> String {
+        if item.id == "opencode" || item.id == "pi" {
+            return "Explicitly writes only verified models into connector config (existing entries and defaults are preserved). Future automatic syncs still require the per-harness opt-in."
+        }
+        return "Explicitly probes this connector. Manual harnesses never edit config automatically."
+    }
+
+    private func autoRegisterBinding(for item: ConnectorItem) -> Binding<Bool> {
+        Binding(
+            get: {
+                appState.connectors.first(where: { $0.id == item.id })?.connectorAutoRegisterEnabled ?? false
+            },
+            set: { enabled in
+                guard !operationsBusy else { return }
+                Task {
+                    await appState.connectConnector(
+                        item.id,
+                        options: ["preference_only": true, "auto_register": enabled]
+                    )
+                }
+            }
+        )
+    }
+
     private func openBotControls(_ item: ConnectorItem) -> some View {
         SurfacePanel(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
@@ -559,6 +785,7 @@ struct ConnectorsView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .disabled(operationsBusy)
 
                         Spacer()
                         Button("Send task") {
@@ -569,7 +796,7 @@ struct ConnectorsView: View {
                             }
                         }
                         .buttonStyle(PrimaryActionButtonStyle(compact: true))
-                        .disabled(openBotTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(openBotTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || operationsBusy)
                     }
                 }
             }
@@ -601,9 +828,8 @@ struct ConnectorsView: View {
                             await appState.connectConnector("pi", options: ["base_url": piBaseURL, "model": piModelId])
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(!MetricFormatting.isLoopbackURL(piBaseURL))
+                    .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                    .disabled(!MetricFormatting.isLoopbackURL(piBaseURL) || operationsBusy)
                 }
             }
         }
@@ -614,7 +840,7 @@ struct ConnectorsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Project-scoped MCP install")
                     .font(.headline)
-                Text("Adds local-worker-mcp to a chosen project's .mcp.json with automatic backup so Disconnect restores the original file.")
+                Text("Adds local-worker-mcp to a chosen project's .mcp.json (existing servers preserved) with an automatic backup. Disconnect or Restore Backup reverts the file and its permissions.")
                     .font(.callout)
                     .foregroundStyle(HarnessPalette.inkSecondary)
                 HStack {
@@ -624,8 +850,8 @@ struct ConnectorsView: View {
                             Task { await appState.connectConnector("claude", options: ["project_path": folder]) }
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                    .disabled(operationsBusy)
                 }
             }
         }
@@ -666,7 +892,7 @@ struct ConnectorsView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!MetricFormatting.isLoopbackURL(customEndpointURL))
+                    .disabled(!MetricFormatting.isLoopbackURL(customEndpointURL) || operationsBusy)
                 }
 
                 HStack(spacing: 8) {
@@ -682,9 +908,74 @@ struct ConnectorsView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(localApiKey.isEmpty)
+                    .disabled(localApiKey.isEmpty || operationsBusy)
                 }
             }
         }
+    }
+}
+
+struct ConnectorModelInfo: Identifiable, Equatable {
+    let id: String
+    let slug: String?
+    let name: String
+    let context: Int?
+    let output: Int?
+    let input: [String]
+    let toolCall: Bool
+
+    var capabilitySummary: String {
+        var parts: [String] = [input.contains("image") ? "Vision" : "Text"]
+        if toolCall { parts.append("Tools") }
+        if let output { parts.append("out \(output)") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension ConnectorItem {
+    var connectorAutoRegisterEnabled: Bool {
+        metadata["auto_register"]?.boolValue ?? false
+    }
+
+    var connectorAutoRegisterSupported: Bool {
+        metadata["auto_register_supported"]?.boolValue ?? false
+    }
+
+    var connectorRegistrationMode: String {
+        metadata["registration_mode"]?.stringValue ?? "manual"
+    }
+
+    var connectorAvailableModels: [ConnectorModelInfo] {
+        guard let entries = metadata["available_models"]?.arrayValue else { return [] }
+        return entries.compactMap { entry in
+            guard let obj = entry.objectValue,
+                  let id = obj["id"]?.stringValue,
+                  !id.isEmpty else { return nil }
+            return ConnectorModelInfo(
+                id: id,
+                slug: obj["slug"]?.stringValue,
+                name: obj["name"]?.stringValue ?? id,
+                context: obj["context"]?.intValue,
+                output: obj["output"]?.intValue,
+                input: obj["input"]?.arrayValue?.compactMap(\.stringValue) ?? ["text"],
+                toolCall: obj["tool_call"]?.boolValue ?? false
+            )
+        }
+    }
+
+    var connectorBackupAvailable: Bool {
+        metadata["backup_available"]?.boolValue ?? false
+    }
+
+    var connectorRestoreAvailable: Bool {
+        metadata["restore_available"]?.boolValue ?? false
+    }
+
+    var connectorBackupPath: String? {
+        metadata["backup_path"]?.stringValue
+    }
+
+    var connectorLastSynced: String? {
+        metadata["last_synced"]?.stringValue
     }
 }

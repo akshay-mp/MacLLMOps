@@ -33,6 +33,7 @@ struct MacLLMOpApp: App {
                     appState.showNewGoalSheet = true
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                .disabled(appState.isRuntimeBusy)
             }
             CommandMenu("Navigate") {
                 ForEach(NavSection.allCases) { section in
@@ -50,6 +51,34 @@ struct MacLLMOpApp: App {
                     Task { await appState.refreshAll() }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+                .disabled(appState.isRuntimeBusy)
+            }
+            CommandMenu("Model") {
+                Menu("Switch Active Model") {
+                    let switchable = appState.localModels.filter {
+                        ModelAutoSetupPolicy.shouldAutoSetup($0) && $0.profileVerified == true
+                    }
+                    if switchable.isEmpty {
+                        Button("No verified conversational models installed") {}
+                            .disabled(true)
+                    } else {
+                        ForEach(switchable) { entry in
+                            Button(entry.isActive ? "\(entry.name) (Active)" : entry.name) {
+                                guard !appState.isRuntimeBusy else { return }
+                                Task { _ = await appState.onboardAndSyncModel(entry) }
+                            }
+                            .disabled(appState.isRuntimeBusy || entry.isActive || appState.servingModelIds.contains(entry.id))
+                        }
+                    }
+                }
+                Divider()
+                Button("Models") {
+                    appState.selectedSection = .models
+                }
+                Button("Optimize Active Model") {
+                    appState.tuningModelId = nil
+                    appState.selectedSection = .optimize
+                }
             }
         }
 
@@ -63,19 +92,22 @@ struct MacLLMOpApp: App {
     @MainActor
     private static func renderSnapshots(appState: AppState, to dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let views: [(String, NavSection, DashboardMode, NSSize, NSAppearance.Name)] = [
-            ("01_dashboard_before_after.png", .dashboard, .beforeAfter, NSSize(width: 1200, height: 780), .aqua),
-            ("02_dashboard_usage.png", .dashboard, .usage, NSSize(width: 1200, height: 780), .aqua),
-            ("03_models_local.png", .models, .usage, NSSize(width: 1200, height: 780), .aqua),
-            ("04_optimize.png", .optimize, .usage, NSSize(width: 1200, height: 780), .aqua),
-            ("05_harnesses.png", .harnesses, .usage, NSSize(width: 1200, height: 780), .aqua),
-            ("06_runs.png", .runs, .usage, NSSize(width: 1200, height: 780), .aqua),
-            ("07_security.png", .security, .usage, NSSize(width: 1200, height: 780), .aqua),
-            ("08_dashboard_dark.png", .dashboard, .usage, NSSize(width: 1200, height: 780), .darkAqua),
-            ("09_compact_480x320.png", .dashboard, .usage, NSSize(width: 480, height: 320), .aqua),
+        let views: [(String, NavSection, ModelsSubtab, DashboardMode, NSSize, NSAppearance.Name)] = [
+            ("01_dashboard_before_after.png", .dashboard, .local, .beforeAfter, NSSize(width: 1200, height: 780), .aqua),
+            ("02_dashboard_usage.png", .dashboard, .local, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("03_models_local.png", .models, .local, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("03_models_huggingface.png", .models, .huggingface, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("04_optimize.png", .optimize, .local, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("05_harnesses.png", .harnesses, .local, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("06_runs.png", .runs, .local, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("07_security.png", .security, .local, .usage, NSSize(width: 1200, height: 780), .aqua),
+            ("08_dashboard_dark.png", .dashboard, .local, .usage, NSSize(width: 1200, height: 780), .darkAqua),
+            ("09_compact_480x320.png", .dashboard, .local, .usage, NSSize(width: 480, height: 320), .aqua),
+            ("10_security_compact.png", .security, .local, .usage, NSSize(width: 480, height: 320), .aqua),
         ]
-        for (filename, section, mode, size, appearanceName) in views {
+        for (filename, section, subtab, mode, size, appearanceName) in views {
             appState.selectedSection = section
+            appState.modelsSubtab = subtab
             appState.dashboardMode = mode
             let rootView = MainShellView()
                 .environment(appState)
@@ -116,30 +148,93 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 private struct MenuBarContentView: View {
     @Environment(AppState.self) private var appState
 
-    var body: some View {
-        Text(appState.bridgeConnected ? "MacLLMOp · \(appState.bridgeAddress)" : "MacLLMOp offline")
-        if let usage = appState.dashboard?.usage {
-            Text("\(MetricFormatting.compactTokens(usage.totalTokens)) · \(MetricFormatting.usd(usage.selectedEquivalentUsd)) saved")
+    private var activeModelName: String {
+        let activeId = appState.activeEndpoint?.modelId.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if activeId.isEmpty { return "No active model" }
+        if let entry = appState.localModels.first(where: { $0.id == activeId || $0.name == activeId }) {
+            return entry.name
         }
-        if let active = appState.activeEndpoint {
-            Text("Model: \(active.modelId)")
+        return activeId
+    }
+
+    private var activeModelEntry: LocalModelEntry? {
+        let activeId = appState.activeEndpoint?.modelId.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !activeId.isEmpty else { return nil }
+        return appState.localModels.first { $0.id == activeId || $0.name == activeId }
+    }
+
+    private var engineStatusLabel: String {
+        let runtime = appState.dashboard?.hardwareRuntime
+        let runtimeState = runtime?.ojasrunOnline == true ? runtime?.runtime?.state : nil
+        let isLive = runtime?.ojasrunOnline == true && runtimeState?.lowercased() == "running"
+        let progress = appState.setupProgressText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return EngineOperationalPresentation.state(
+            runtimeState: runtimeState,
+            isLive: isLive,
+            setupInProgress: appState.isRuntimeBusy || !progress.isEmpty,
+            activeModelId: appState.activeEndpoint?.modelId ?? "",
+            profileVerified: activeModelEntry?.profileVerified
+        ).label
+    }
+
+    private var memorySummary: String {
+        guard let hardware = appState.dashboard?.hardwareRuntime.hardware else {
+            return "Memory: unavailable"
+        }
+        if let free = hardware.reclaimableRamGb {
+            if let total = hardware.totalRamGb {
+                return String(format: "Memory: %.1f / %.0f GB estimated available", free, total)
+            }
+            return String(format: "Memory: %.1f GB estimated available", free)
+        }
+        if let total = hardware.totalRamGb {
+            return String(format: "Memory: %d GB unified (available unmeasured)", Int(total.rounded()))
+        }
+        return "Memory: unmeasured"
+    }
+
+    var body: some View {
+        Text(appState.bridgeConnected ? "MacLLMOp · Connected" : "MacLLMOp offline")
+        Text("Model: \(activeModelName) · \(engineStatusLabel)")
+            .lineLimit(2)
+        Text(memorySummary)
+            .font(.caption)
+        if let progress = appState.setupProgressText?.trimmingCharacters(in: .whitespacesAndNewlines), !progress.isEmpty {
+            Text("Setup in progress: \(progress)")
+        }
+        if let usage = appState.dashboard?.usage {
+            Text("\(MetricFormatting.compactTokens(usage.totalTokens)) local tokens · \(CostPresentation.estimatedCloudCostTitle): \(MetricFormatting.usd(usage.selectedEquivalentUsd))")
+        }
+        Divider()
+        Menu("Switch Active Model") {
+            let switchable = appState.localModels.filter {
+                ModelAutoSetupPolicy.shouldAutoSetup($0) && $0.profileVerified == true
+            }
+            if switchable.isEmpty {
+                Button("No verified conversational models installed") {}
+                    .disabled(true)
+            } else {
+                ForEach(switchable) { entry in
+                    Button(entry.isActive ? "\(entry.name) (Active)" : entry.name) {
+                        guard !appState.isRuntimeBusy else { return }
+                        Task { _ = await appState.onboardAndSyncModel(entry) }
+                    }
+                    .disabled(appState.isRuntimeBusy || entry.isActive || appState.servingModelIds.contains(entry.id))
+                }
+            }
+        }
+        .disabled(appState.isRuntimeBusy)
+        Button("Open Models") {
+            showMainWindow(section: .models)
         }
         Divider()
         Button("Connect All Installed Harnesses...") {
-            NSApp.activate(ignoringOtherApps: true)
-            for window in NSApp.windows where window.canBecomeMain {
-                window.makeKeyAndOrderFront(nil)
-                break
-            }
+            showMainWindow()
             appState.requestConnectAll(requiresConfirmation: true)
         }
-        .disabled(!appState.bridgeConnected || appState.isConnectingAll)
+        .disabled(!appState.bridgeConnected || appState.isConnectingAll || appState.isRuntimeBusy)
         Button("Open MacLLMOp") {
-            NSApp.activate(ignoringOtherApps: true)
-            for window in NSApp.windows where window.canBecomeMain {
-                window.makeKeyAndOrderFront(nil)
-                break
-            }
+            showMainWindow()
         }
         Divider()
         Button("Quit & Stop Bridge") {
@@ -147,6 +242,15 @@ private struct MenuBarContentView: View {
                 await appState.stopBridge()
                 NSApp.terminate(nil)
             }
+        }
+    }
+
+    private func showMainWindow(section: NavSection? = nil) {
+        if let section { appState.selectedSection = section }
+        NSApp.activate(ignoringOtherApps: true)
+        for window in NSApp.windows where window.canBecomeMain {
+            window.makeKeyAndOrderFront(nil)
+            break
         }
     }
 }

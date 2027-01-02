@@ -29,13 +29,13 @@ struct DashboardView: View {
                             Spacer(minLength: 10)
                             Picker("Mode", selection: $state.dashboardMode) {
                                 ForEach(DashboardMode.allCases) { mode in
-                                    Text(mode.rawValue).tag(mode)
+                                    Text(modeDisplayName(mode)).tag(mode)
                                 }
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
                             .accessibilityLabel("Dashboard mode")
-                            .frame(width: 245)
+                            .frame(minWidth: 210, idealWidth: 245, maxWidth: 290)
                         }
 
                         VStack(alignment: .leading, spacing: 10) {
@@ -50,7 +50,7 @@ struct DashboardView: View {
                             }
                             Picker("Mode", selection: $state.dashboardMode) {
                                 ForEach(DashboardMode.allCases) { mode in
-                                    Text(mode.rawValue).tag(mode)
+                                    Text(modeDisplayName(mode)).tag(mode)
                                 }
                             }
                             .pickerStyle(.segmented)
@@ -59,29 +59,37 @@ struct DashboardView: View {
                         }
                     }
 
-                    if shouldShowGettingStarted {
-                        gettingStartedCard(
-                            narrow: narrow,
-                            wideGrid: geo.size.width - (narrow ? 24 : 44) >= Self.gettingStartedTwoColumnWidth
-                        )
-                    }
-
                     if let dash = appState.dashboard {
+                        operationalStatusPanel(dash, narrow: narrow)
+
+                        if isFirstLaunch(dash) {
+                            firstLaunchCard(narrow: narrow)
+                        } else if shouldShowGettingStarted {
+                            gettingStartedCard(
+                                narrow: narrow,
+                                wideGrid: geo.size.width - (narrow ? 24 : 44) >= Self.gettingStartedTwoColumnWidth
+                            )
+                        }
+
                         if appState.dashboardMode == .beforeAfter {
                             beforeAfterView(dash, narrow: narrow)
                         } else {
                             usageView(dash, narrow: narrow)
                         }
                     } else if !appState.bridgeConnected && !appState.isBootstrapping {
+                        let guidance = ErrorPresentation.describe(appState.bannerError, fallbackTitle: "Local bridge is offline")
                         SurfacePanel(padding: 20) {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                         .foregroundStyle(HarnessPalette.statusDanger)
-                                    Text("Local bridge disconnected")
+                                    Text(guidance.title)
                                         .font(.headline)
                                 }
-                                Text(appState.bannerError ?? "Could not connect to the MacLLMOp loopback bridge.")
+                                Text(guidance.message)
+                                    .font(.callout)
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                                Text(guidance.suggestion)
                                     .font(.callout)
                                     .foregroundStyle(HarnessPalette.inkSecondary)
                                 HStack(spacing: 8) {
@@ -89,27 +97,31 @@ struct DashboardView: View {
                                         Task { await appState.startBridgeAndLoad() }
                                     }
                                     .buttonStyle(PrimaryActionButtonStyle(compact: true))
-                                    if let err = appState.bannerError {
+                                    .disabled(appState.isRuntimeBusy)
+                                    if let err = guidance.technicalDetail {
                                         Button("Copy details") {
                                             copyToClipboard(err)
                                             appState.showToast("Copied error details.", isError: false)
                                         }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
+                                        .buttonStyle(SecondaryActionButtonStyle(compact: true))
                                     }
                                 }
                             }
                         }
                     } else if let err = appState.bannerError, !appState.isBootstrapping {
+                        let guidance = ErrorPresentation.describe(err, fallbackTitle: "Dashboard status unavailable")
                         SurfacePanel(padding: 20) {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "exclamationmark.circle.fill")
                                         .foregroundStyle(HarnessPalette.statusWarning)
-                                    Text("Dashboard telemetry unavailable")
+                                    Text(guidance.title)
                                         .font(.headline)
                                 }
-                                Text(err)
+                                Text(guidance.message)
+                                    .font(.callout)
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                                Text(guidance.suggestion)
                                     .font(.callout)
                                     .foregroundStyle(HarnessPalette.inkSecondary)
                                 HStack(spacing: 8) {
@@ -117,12 +129,10 @@ struct DashboardView: View {
                                         Task { await appState.refreshAll() }
                                     }
                                     .buttonStyle(PrimaryActionButtonStyle(compact: true))
-                                    Button("Copy details") {
-                                        copyToClipboard(err)
-                                        appState.showToast("Copied error details.", isError: false)
+                                    .disabled(appState.isRuntimeBusy)
+                                    if let detail = guidance.technicalDetail {
+                                        TechnicalDetailsDisclosure(title: "Technical details", text: detail)
                                     }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
                                 }
                             }
                         }
@@ -156,6 +166,279 @@ struct DashboardView: View {
             parts.append("\(Int(bw)) GB/s")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private func modeDisplayName(_ mode: DashboardMode) -> String {
+        switch mode {
+        case .usage: "Usage & Cost Estimates"
+        case .beforeAfter: "Benchmarks"
+        }
+    }
+
+    private func isFirstLaunch(_ dash: LLMOpDashboard) -> Bool {
+        appState.localModels.isEmpty && dash.localModelsCount == 0
+    }
+
+    private func activeEntry(for activeId: String) -> LocalModelEntry? {
+        let id = activeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { return nil }
+        return appState.localModels.first { $0.id == id || $0.name == id }
+    }
+
+    private func activeProbe(for dash: LLMOpDashboard, activeId: String, activeName: String?) -> OptimizationReceipt? {
+        guard let receipt = dash.beforeAfter.latestLiveProbe else { return nil }
+        let probeId = receipt.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !probeId.isEmpty else { return nil }
+        if !activeId.isEmpty && probeId == activeId { return receipt }
+        if let activeName, probeId == activeName { return receipt }
+        return nil
+    }
+
+    // MARK: - Operational status first
+
+    private func operationalStatusPanel(_ dash: LLMOpDashboard, narrow: Bool) -> some View {
+        let hw = dash.hardwareRuntime.hardware
+        let runtime = dash.hardwareRuntime.runtime
+        let runtimeModel = runtime?.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let activeId = dash.activeEndpoint.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveId = !activeId.isEmpty ? activeId : runtimeModel
+        let entry = activeEntry(for: effectiveId)
+        let activeName = entry?.name ?? (effectiveId.isEmpty ? "No model selected" : effectiveId)
+        let progress = appState.setupProgressText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let setupInProgress = appState.isRuntimeBusy || (progress?.isEmpty == false)
+        let engineState = EngineOperationalPresentation.state(
+            runtimeState: dash.hardwareRuntime.ojasrunOnline ? runtime?.state : nil,
+            isLive: dash.hardwareRuntime.ojasrunOnline && runtime?.state?.lowercased() == "running",
+            setupInProgress: setupInProgress,
+            activeModelId: effectiveId,
+            profileVerified: entry?.profileVerified
+        )
+        let statusTone: StatusPill.Tone = {
+            switch engineState {
+            case .running, .ready: .verified
+            case .settingUp: .accent
+            case .needsSetup, .selected: .warning
+            case .noModel: .neutral
+            }
+        }()
+        let verifiedCapabilities = CapabilitiesPresentationBuilder.verifiedLabels(from: entry?.capabilities)
+        let configuredContext = appState.profiles.first { $0.id == effectiveId || $0.name == effectiveId }?.contextLimit
+        let context = ContextPresentationBuilder.describe(verifiedInputBudget: nil, configuredContext: configuredContext)
+        let harnessSummary = HarnessHealthPresentation.summarize(appState.connectors)
+        let capabilityLine: String = {
+            var parts: [String] = []
+            if verifiedCapabilities.isEmpty {
+                parts.append(entry == nil ? "No active model" : "Capabilities not verified yet")
+            } else {
+                parts.append("\(verifiedCapabilities.joined(separator: ", ")) verified")
+            }
+            if let context { parts.append(context.value) }
+            return parts.joined(separator: " · ")
+        }()
+        let harnessLine: String = {
+            if harnessSummary.installed == 0 { return "No harnesses detected yet" }
+            var line = "\(harnessSummary.synced) of \(harnessSummary.installed) harnesses synced"
+            if harnessSummary.needsAttention > 0 { line += " · \(harnessSummary.needsAttention) need attention" }
+            return line
+        }()
+        let probe = activeProbe(for: dash, activeId: effectiveId, activeName: entry?.name)
+        let speedValue: String = {
+            guard let probe, probe.probe?.ok == true, let tps = probe.probe?.tokensPerSecond else { return "Unmeasured" }
+            return String(format: "%.1f tok/s", tps)
+        }()
+        let memoryValue: String = {
+            guard let free = hw.reclaimableRamGb else {
+                if let total = hw.totalRamGb { return "Unmeasured / \(Int(total.rounded())) GB" }
+                return "Unmeasured"
+            }
+            if let total = hw.totalRamGb { return String(format: "%.1f / %.0f GB", free, total) }
+            return String(format: "%.1f GB estimated available", free)
+        }()
+
+        return SurfacePanel(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 10) {
+                        statusHeading(name: activeName, capabilities: capabilityLine, harnessLine: harnessLine, statusLabel: engineState.label, tone: statusTone)
+                        Spacer(minLength: 8)
+                        operationalActions(hasActiveModel: !effectiveId.isEmpty, compact: false)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        statusHeading(name: activeName, capabilities: capabilityLine, harnessLine: harnessLine, statusLabel: engineState.label, tone: statusTone)
+                        operationalActions(hasActiveModel: !effectiveId.isEmpty, compact: true)
+                    }
+                }
+
+                if let progress, !progress.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(progress)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(HarnessPalette.inkPrimary)
+                            .lineLimit(2)
+                        Text("Setup continues while you browse")
+                            .font(.caption2)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+
+                Divider()
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 12)], alignment: .leading, spacing: 10) {
+                    operationalMetric(
+                        label: "Memory",
+                        value: memoryValue,
+                        detail: hw.reclaimableRamGb == nil ? "Available memory unmeasured" : "Estimated available / unified"
+                    )
+                    operationalMetric(
+                        label: "Speed",
+                        value: speedValue,
+                        detail: probe == nil ? "Not measured for this model" : "Latest live probe for \(probe?.modelId ?? activeName)"
+                    )
+                    operationalMetric(
+                        label: "Requests",
+                        value: MetricFormatting.count(dash.usage.totalRequests),
+                        detail: "Recorded locally"
+                    )
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Current model status")
+    }
+
+    private func statusHeading(
+        name: String,
+        capabilities: String,
+        harnessLine: String,
+        statusLabel: String,
+        tone: StatusPill.Tone
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(name)
+                    .font(.headline)
+                    .foregroundStyle(HarnessPalette.inkPrimary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .help(name)
+                    .textSelection(.enabled)
+                StatusPill(label: statusLabel, tone: tone)
+            }
+            Text(capabilities)
+                .font(.callout)
+                .foregroundStyle(HarnessPalette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(harnessLine)
+                .font(.caption)
+                .foregroundStyle(HarnessPalette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func operationalActions(hasActiveModel: Bool, compact: Bool) -> some View {
+        let buttons = HStack(spacing: 8) {
+            if hasActiveModel {
+                Button("Switch Model") {
+                    appState.modelsSubtab = .local
+                    appState.selectedSection = .models
+                }
+                .buttonStyle(SecondaryActionButtonStyle(compact: compact))
+                .help("Choose a different active model in Models")
+            } else {
+                Button("Add Model") {
+                    appState.modelsSubtab = .local
+                    appState.selectedSection = .models
+                }
+                .buttonStyle(PrimaryActionButtonStyle(compact: compact))
+            }
+            Button("View Model") {
+                openActiveModelInModels()
+            }
+            .buttonStyle(PrimaryActionButtonStyle(compact: compact))
+            .disabled(!hasActiveModel)
+            .help(hasActiveModel ? "Open the active model in Models" : "Select or add a model first")
+            Button("Harnesses") {
+                appState.selectedSection = .harnesses
+            }
+            .buttonStyle(SecondaryActionButtonStyle(compact: compact))
+        }
+        if compact {
+            ViewThatFits(in: .horizontal) {
+                buttons
+                VStack(alignment: .leading, spacing: 8) {
+                    if hasActiveModel {
+                        Button("Switch Model") {
+                            appState.modelsSubtab = .local
+                            appState.selectedSection = .models
+                        }
+                        .buttonStyle(SecondaryActionButtonStyle(compact: true))
+                    } else {
+                        Button("Add Model") {
+                            appState.modelsSubtab = .local
+                            appState.selectedSection = .models
+                        }
+                        .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                    }
+                    Button("View Model") { openActiveModelInModels() }
+                        .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                        .disabled(!hasActiveModel)
+                    Button("Harnesses") { appState.selectedSection = .harnesses }
+                        .buttonStyle(SecondaryActionButtonStyle(compact: true))
+                }
+            }
+        } else {
+            buttons
+        }
+    }
+
+    private func openActiveModelInModels() {
+        if let active = appState.localModels.first(where: \.isActive) {
+            appState.selectedModelEntryId = active.id
+        }
+        appState.modelsSubtab = .local
+        appState.selectedSection = .models
+    }
+
+    private func operationalMetric(label: String, value: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(HarnessPalette.inkSecondary)
+            Text(value)
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(HarnessPalette.inkPrimary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            Text(detail)
+                .font(.caption2)
+                .foregroundStyle(HarnessPalette.inkSecondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func firstLaunchCard(narrow: Bool) -> some View {
+        EmptyStateCard(
+            icon: "square.stack.3d.up",
+            title: "Set up your first model",
+            message: "Download a model from Hugging Face or add a model folder. MacLLMOp then optimizes it for this Mac, verifies it, and makes it available in your connected harnesses.",
+            primaryTitle: "Browse Hugging Face",
+            primaryAction: {
+                appState.modelsSubtab = .huggingface
+                appState.selectedSection = .models
+            },
+            secondaryTitle: "Add Local Folder",
+            secondaryAction: {
+                guard !appState.isRuntimeBusy else { return }
+                Task { await appState.addLocalModelFolder() }
+            },
+            compact: narrow
+        )
     }
 
     // MARK: - First-Launch / Post-Optimization Before vs. After View
@@ -343,6 +626,9 @@ struct DashboardView: View {
 
     private func beforeAfterView(_ dash: LLMOpDashboard, narrow: Bool) -> some View {
         let ba = dash.beforeAfter
+        let activeId = dash.activeEndpoint.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeName = activeEntry(for: activeId)?.name
+        let presentation = BenchmarkPresentationBuilder.describe(report: ba, activeModelName: activeName)
         return VStack(alignment: .leading, spacing: 16) {
             // Active model & action bar
             SurfacePanel(padding: 16) {
@@ -350,24 +636,28 @@ struct DashboardView: View {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
-                                Text(hasMeasuredOptimization ? "Optimization Results" : "Reference benchmark")
+                                Text(presentation.title)
                                     .font(.headline)
-                                if ba.referenceMeasurement == true || !hasMeasuredOptimization {
-                                    StatusPill(label: "Not measured on this Mac yet", tone: .neutral, showDot: false)
-                                }
+                                StatusPill(
+                                    label: presentation.badge,
+                                    tone: presentation.isMeasuredOnThisMac ? .verified : .neutral,
+                                    showDot: presentation.isMeasuredOnThisMac
+                                )
                             }
-                            Text(ba.provenance)
+                            Text(presentation.explanation)
                                 .font(.caption)
                                 .foregroundStyle(HarnessPalette.inkSecondary)
-                            let activeId = dash.activeEndpoint.modelId
+                                .fixedSize(horizontal: false, vertical: true)
+                            let activeLabel = activeName ?? (activeId.isEmpty ? "None selected" : activeId)
                             HStack(spacing: 6) {
-                                Text("Active model: \(activeId.isEmpty ? "None selected" : activeId)")
-                                    .font(.caption.monospaced())
+                                Text("Active model: \(activeLabel)")
+                                    .font(.caption.weight(.medium))
                                     .foregroundStyle(HarnessPalette.inkPrimary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
-                                if !ba.modelId.isEmpty && !activeId.isEmpty && ba.modelId != activeId {
-                                    StatusPill(label: "Different model", tone: .warning, showDot: false)
+                                    .help(activeLabel)
+                                if !ba.modelId.isEmpty && ba.modelId != activeId && ba.modelId != activeLabel {
+                                    StatusPill(label: "Benchmark used \(ba.modelId)", tone: .warning, showDot: false)
                                 }
                             }
                             if let probeReceipt = ba.latestLiveProbe, let probe = probeReceipt.probe, probe.ok {
@@ -455,7 +745,7 @@ struct DashboardView: View {
                     } label: {
                         Label("Add / Switch Model", systemImage: "square.stack.3d.up")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryActionButtonStyle(compact: true))
                 }
 
                 if hasModels && !isOptimized && hasMeasuredOptimization {
@@ -471,7 +761,7 @@ struct DashboardView: View {
                     } label: {
                         Label("Run Optimization", systemImage: "wand.and.stars")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryActionButtonStyle(compact: true))
                 }
 
                 if hasModels && isOptimized {
@@ -487,7 +777,7 @@ struct DashboardView: View {
                     } label: {
                         Label("Connect a Harness", systemImage: "cable.connector")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryActionButtonStyle(compact: true))
                 }
 
                 Spacer()
@@ -512,8 +802,7 @@ struct DashboardView: View {
             Button("View Usage Dashboard") {
                 appState.markOnboardingCompleteAndShowUsage()
             }
-            .buttonStyle(.bordered)
-            .controlSize(compact ? .small : .regular)
+            .buttonStyle(SecondaryActionButtonStyle(compact: compact))
         }
     }
 
@@ -540,9 +829,9 @@ struct DashboardView: View {
                 }
                 SurfacePanel(padding: 14) {
                     HonestMetricCell(
-                        label: "Cloud equiv. saved",
+                        label: CostPresentation.estimatedCloudCostTitle,
                         value: MetricFormatting.usd(selectedTier?.equivalentUsd),
-                        detail: "vs. \(selectedTier?.name ?? "API") · \(MetricFormatting.usd(u.localApiSpendUsd)) local"
+                        detail: "Estimate vs. \(selectedTier?.name ?? "reference API") · \(MetricFormatting.usd(u.localApiSpendUsd)) local API spend"
                     )
                 }
                 SurfacePanel(padding: 14) {
@@ -561,25 +850,34 @@ struct DashboardView: View {
                     )
                 }
                 SurfacePanel(padding: 14) {
-                    let tps = dash.beforeAfter.latestLiveProbe?.probe?.tokensPerSecond
+                    let activeId = dash.activeEndpoint.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let activeName = activeEntry(for: activeId)?.name
+                    let probe = activeProbe(for: dash, activeId: activeId, activeName: activeName)
+                    let tps = (probe?.probe?.ok == true) ? probe?.probe?.tokensPerSecond : nil
                     HonestMetricCell(
-                        label: "Probe throughput",
+                        label: "Speed",
                         value: tps.map { String(format: "%.1f tok/s", $0) } ?? "Unmeasured",
-                        detail: tps != nil ? "Latest live probe" : "Run Optimize to measure",
+                        detail: tps != nil ? "Latest live probe for \(probe?.modelId ?? activeName ?? "active model")" : "Not measured for this model yet",
                         isMuted: tps == nil
                     )
                 }
                 SurfacePanel(padding: 14) {
-                    let swapStr = hw.swapUsedMb.map { String(format: "%.2f MB swap", $0) } ?? "Unmeasured"
-                    let freeStr = hw.reclaimableRamGb.map { String(format: "%.1f GB free", $0) } ?? "Free unmeasured"
-                    let wiredStr = hw.wiredLimitMb.map { "Wired \($0 / 1024) GB" } ?? "Wired unmeasured"
+                    let swapStr = hw.swapUsedMb.map { String(format: "%.2f GB swap", $0 / 1024) } ?? "Swap unmeasured"
+                    let memoryValue: String = {
+                        guard let free = hw.reclaimableRamGb else { return "Unmeasured" }
+                        if let total = hw.totalRamGb { return String(format: "%.1f / %.0f GB", free, total) }
+                        return String(format: "%.1f GB", free)
+                    }()
+                    let memoryDetail = hw.reclaimableRamGb == nil
+                        ? "Estimated available memory unmeasured · \(swapStr)"
+                        : "Estimated available · \(swapStr)"
                     let wiredBad = hw.wiredLimitOk == false
                     HonestMetricCell(
-                        label: "Memory health",
-                        value: swapStr,
-                        detail: wiredBad ? "\(freeStr) · \(wiredStr) (below target)" : "\(freeStr) · \(wiredStr)",
+                        label: "Memory",
+                        value: memoryValue,
+                        detail: wiredBad ? "\(memoryDetail) · wired limit below target" : memoryDetail,
                         emphasizeWarning: wiredBad || ((hw.swapUsedMb ?? 0) > 1024),
-                        isMuted: hw.swapUsedMb == nil
+                        isMuted: hw.reclaimableRamGb == nil
                     )
                 }
             }
@@ -594,10 +892,10 @@ struct DashboardView: View {
                 SurfacePanel(padding: 14) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("Cost equivalent vs. cloud APIs")
+                            Text(CostPresentation.estimatedCloudCostTitle)
                                 .font(.headline)
                             Spacer()
-                            StatusPill(label: "\(MetricFormatting.usd(u.localApiSpendUsd)) local API", tone: .verified, showDot: false)
+                            StatusPill(label: "Estimate · \(MetricFormatting.usd(u.localApiSpendUsd)) local API spend", tone: .neutral, showDot: false)
                         }
                         ForEach(u.costTiers) { tier in
                             let selected = tier.id == appState.selectedCostTierId
@@ -626,14 +924,18 @@ struct DashboardView: View {
                             .accessibilityLabel("\(tier.name): \(MetricFormatting.usd(tier.equivalentUsd)) equivalent")
                             .accessibilityAddTraits(selected ? .isSelected : [])
                         }
-                        let rateNote = u.rateCardDate.map { " (rate card \($0))" } ?? ""
+                        let rateNote = u.rateCardDate.map { " (reference rate card \($0))" } ?? ""
                         Text(
                             u.sourceDbPresent
-                                ? "Estimate only\(rateNote) — computed from real prompt/completion tokens in \(u.sourceDb)."
-                                : "No usage DB found at \(u.sourceDb). Send a prompt through OjasRun to record real token telemetry."
+                                ? "\(CostPresentation.estimateDisclaimer)\(rateNote) Based on real prompt/completion tokens recorded locally."
+                                : "No local usage database found. Send a prompt through OjasRun to record real token telemetry."
                         )
                             .font(.caption2)
                             .foregroundStyle(HarnessPalette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if u.sourceDbPresent {
+                            TechnicalDetailsDisclosure(title: "Technical details", text: "Local usage source: \(u.sourceDb)")
+                        }
                     }
                 }
 
@@ -751,8 +1053,9 @@ struct DashboardView: View {
                                     }()
                                     Text(MetricFormatting.usd(tierEquiv))
                                         .font(.caption.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(HarnessPalette.statusVerified)
+                                        .foregroundStyle(HarnessPalette.inkPrimary)
                                         .frame(width: 66, alignment: .trailing)
+                                        .help("Estimated cloud API cost for this model's recorded tokens")
                                 }
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
@@ -794,22 +1097,21 @@ struct DashboardView: View {
                             }.sorted()
                             return okNames.isEmpty ? "" : " · Verified: \(okNames.joined(separator: ", "))"
                         }()
-                        Text("Harnesses: \(syncedCount) synced" + (driftedCount > 0 ? " · \(driftedCount) drifted" : "") + verifiedCaps)
+                        Text("Harnesses: \(syncedCount) synced" + (driftedCount > 0 ? " · \(driftedCount) need update" : "") + verifiedCaps)
                             .font(.caption2)
                             .foregroundStyle(driftedCount > 0 ? HarnessPalette.statusWarning : HarnessPalette.inkSecondary)
                     }
                     Spacer()
                     if driftedCount > 0 {
-                        Button("Sync Drifted (\(driftedCount))") {
+                        Button("Update Connected Harnesses (\(driftedCount))") {
                             Task { await appState.syncAllHarnesses() }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(appState.isSyncingHarnesses)
+                        .buttonStyle(SecondaryActionButtonStyle(compact: true))
+                        .disabled(appState.isSyncingHarnesses || appState.isRuntimeBusy)
+                        .help("Update the model list in connected harnesses that need it")
                     }
                     Button("Optimize") { appState.selectedSection = .optimize }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(SecondaryActionButtonStyle(compact: true))
                     Button("Harnesses") { appState.selectedSection = .harnesses }
                         .buttonStyle(PrimaryActionButtonStyle(compact: true))
                 }

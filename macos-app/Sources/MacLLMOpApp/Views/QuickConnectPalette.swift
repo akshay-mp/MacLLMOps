@@ -13,31 +13,82 @@ struct QuickConnectPalette: View {
         let symbol: String
         let title: String
         let subtitle: String
+        let isEnabled: Bool
         let run: () -> Void
+
+        init(
+            id: String, symbol: String, title: String, subtitle: String,
+            isEnabled: Bool = true, run: @escaping () -> Void
+        ) {
+            self.id = id
+            self.symbol = symbol
+            self.title = title
+            self.subtitle = subtitle
+            self.isEnabled = isEnabled
+            self.run = run
+        }
     }
 
     private var actions: [PaletteAction] {
         var list: [PaletteAction] = []
+        let busy = appState.isConnectingAll || appState.isSyncingHarnesses || !appState.busyConnectorIds.isEmpty
         if matches("connect all agents") {
             list.append(PaletteAction(
                 id: "connect-all", symbol: "bolt.fill",
                 title: "Connect all installed agents...",
-                subtitle: "OpenCode, Pi, OpenBot, Claude, Hermes, Local Models"
+                subtitle: "Explicit probe & write · automatic registration stays opt-in",
+                isEnabled: !busy && appState.bridgeConnected
             ) {
                 dismiss()
                 appState.requestConnectAll(requiresConfirmation: true)
             })
         }
+        if matches("sync harnesses") || matches("sync opt-in") {
+            list.append(PaletteAction(
+                id: "sync-harnesses", symbol: "arrow.triangle.2.circlepath",
+                title: "Sync opted-in harnesses",
+                subtitle: "Only OpenCode/Pi with automatic registration enabled; others are skipped/manual",
+                isEnabled: !busy && appState.bridgeConnected
+            ) {
+                dismiss()
+                Task { await appState.syncAllHarnesses() }
+            })
+        }
         for item in appState.connectors.filter({ matches($0.name) || matches($0.id) }) {
+            let canConnect = item.detected && !item.connected && !busy
+            let title: String
+            let subtitle: String
+            if item.connected {
+                title = "Inspect \(item.name)"
+                if item.connectorAutoRegisterSupported {
+                    let modelCount = item.connectorAvailableModels.count
+                    subtitle = modelCount > 0
+                        ? "\(item.protocolName) · \(modelCount) model(s) · \(item.connectorAutoRegisterEnabled ? "auto-register on" : "manual registration")"
+                        : "\(item.protocolName) · no verified models registered yet"
+                } else {
+                    subtitle = "\(item.protocolName) · manual setup"
+                }
+            } else if !item.detected {
+                title = "Inspect \(item.name)"
+                subtitle = "Not installed · open setup details"
+            } else if busy {
+                title = "Inspect \(item.name)"
+                subtitle = "Another connector operation is running · open inspector"
+            } else {
+                title = "Connect \(item.name)"
+                subtitle = "\(item.protocolName) · " + (item.connectorAutoRegisterSupported
+                    ? "explicit connect writes verified models"
+                    : "manual setup")
+            }
             list.append(PaletteAction(
                 id: "connector-\(item.id)", symbol: connectorIconName(item.id),
-                title: item.connected ? "Inspect \(item.name)" : "Connect \(item.name)",
-                subtitle: item.version ?? item.protocolName
+                title: title,
+                subtitle: subtitle
             ) {
                 dismiss()
                 appState.selectedConnectorId = item.id
                 appState.selectedSection = .harnesses
-                if item.detected && !item.connected {
+                if canConnect && !appState.isConnectingAll && !appState.isSyncingHarnesses && appState.busyConnectorIds.isEmpty {
                     Task { await appState.connectConnector(item.id) }
                 }
             })
@@ -113,7 +164,8 @@ struct QuickConnectPalette: View {
                                     let highlighted = selectedIndex == idx
                                     paletteRow(
                                         symbol: action.symbol, title: action.title, subtitle: action.subtitle,
-                                        highlighted: highlighted, showReturn: highlighted
+                                        highlighted: highlighted, showReturn: highlighted,
+                                        isEnabled: action.isEnabled
                                     ) {
                                         action.run()
                                     }
@@ -164,7 +216,7 @@ struct QuickConnectPalette: View {
     }
 
     private func activateSelected() {
-        guard selectableIndices.contains(selectedIndex) else { return }
+        guard selectableIndices.contains(selectedIndex), actions[selectedIndex].isEnabled else { return }
         actions[selectedIndex].run()
     }
 
@@ -175,7 +227,8 @@ struct QuickConnectPalette: View {
 
     private func paletteRow(
         symbol: String, title: String, subtitle: String,
-        highlighted: Bool, showReturn: Bool, action: @escaping () -> Void
+        highlighted: Bool, showReturn: Bool, isEnabled: Bool,
+        action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
@@ -206,5 +259,7 @@ struct QuickConnectPalette: View {
             )
         }
         .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.45)
     }
 }
