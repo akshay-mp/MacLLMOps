@@ -82,7 +82,10 @@ struct ConnectorsView: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 10) {
                                 connectorHeader
-                                ForEach(appState.connectors) { item in
+                                Text("Downstream Harnesses")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                                ForEach(downstreamHarnesses) { item in
                                     NavigationLink(value: item.id) {
                                         connectorRow(item, selected: appState.selectedConnectorId == item.id)
                                             .padding(.horizontal, 10)
@@ -97,6 +100,28 @@ struct ConnectorsView: View {
                                             )
                                     }
                                     .buttonStyle(.plain)
+                                }
+                                if !runtimeProviders.isEmpty {
+                                    Text("Local Runtime Providers")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(HarnessPalette.inkSecondary)
+                                        .padding(.top, 6)
+                                    ForEach(runtimeProviders) { item in
+                                        NavigationLink(value: item.id) {
+                                            connectorRow(item, selected: appState.selectedConnectorId == item.id)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .fill(HarnessPalette.surface)
+                                                )
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .strokeBorder(HarnessPalette.hairline, lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
                             }
                             .padding(12)
@@ -124,10 +149,21 @@ struct ConnectorsView: View {
                                 get: { appState.selectedConnectorId },
                                 set: { appState.selectedConnectorId = $0 }
                             )) {
-                                ForEach(appState.connectors) { item in
-                                    connectorRow(item, selected: appState.selectedConnectorId == item.id)
-                                        .tag(item.id)
-                                        .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                                Section("Downstream Harnesses") {
+                                    ForEach(downstreamHarnesses) { item in
+                                        connectorRow(item, selected: appState.selectedConnectorId == item.id)
+                                            .tag(item.id)
+                                            .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                                    }
+                                }
+                                if !runtimeProviders.isEmpty {
+                                    Section("Local Runtime Providers") {
+                                        ForEach(runtimeProviders) { item in
+                                            connectorRow(item, selected: appState.selectedConnectorId == item.id)
+                                                .tag(item.id)
+                                                .listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+                                        }
+                                    }
                                 }
                             }
                             .listStyle(.inset)
@@ -200,23 +236,50 @@ struct ConnectorsView: View {
         appState.connectors.first { $0.id == appState.selectedConnectorId } ?? appState.connectors.first
     }
 
+    private var downstreamHarnesses: [ConnectorItem] {
+        appState.connectors.filter { ($0.role ?? "harness") != "runtime_provider" }
+    }
+
+    private var runtimeProviders: [ConnectorItem] {
+        appState.connectors.filter { $0.role == "runtime_provider" }
+    }
+
+    private var driftedCount: Int {
+        downstreamHarnesses.filter { $0.syncState == "drifted" }.count
+    }
+
     private var connectorHeader: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Connectors")
-                    .font(.headline)
-                Text("\(appState.connectedCount) connected · \(appState.detectedCount) installed")
-                    .font(.caption)
-                    .foregroundStyle(HarnessPalette.inkSecondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Harnesses & Providers")
+                        .font(.headline)
+                    Text("\(appState.connectedCount) connected · \(appState.detectedCount) installed" + (driftedCount > 0 ? " · \(driftedCount) drifted" : ""))
+                        .font(.caption)
+                        .foregroundStyle(driftedCount > 0 ? HarnessPalette.statusWarning : HarnessPalette.inkSecondary)
+                }
+                Spacer()
+                Button {
+                    Task { await appState.connectAllAvailable() }
+                } label: {
+                    Text(appState.isConnectingAll ? "Working..." : "Connect all")
+                }
+                .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                .disabled(!appState.bridgeConnected || appState.isConnectingAll)
             }
-            Spacer()
-            Button {
-                Task { await appState.connectAllAvailable() }
-            } label: {
-                Text(appState.isConnectingAll ? "Working..." : "Connect all")
+            if driftedCount > 0 || downstreamHarnesses.contains(where: { $0.id == "opencode" || $0.id == "pi" }) {
+                Button {
+                    Task { await appState.syncAllHarnesses() }
+                } label: {
+                    HStack(spacing: 5) {
+                        if appState.isSyncingHarnesses { ProgressView().controlSize(.small) }
+                        Text(driftedCount > 0 ? "Sync All Drifted (\(driftedCount))" : "Sync All Harnesses")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!appState.bridgeConnected || appState.isSyncingHarnesses)
             }
-            .buttonStyle(PrimaryActionButtonStyle(compact: true))
-            .disabled(!appState.bridgeConnected || appState.isConnectingAll)
         }
     }
 
@@ -237,7 +300,7 @@ struct ConnectorsView: View {
             if appState.busyConnectorIds.contains(item.id) {
                 ProgressView().controlSize(.small)
             } else {
-                StatusPill.forStatus(item.status)
+                connectorStatusBadge(for: item)
             }
         }
         .padding(.vertical, 2)
@@ -254,7 +317,7 @@ struct ConnectorsView: View {
                     HStack(spacing: 8) {
                         Text(item.name)
                             .font(.title3.weight(.semibold))
-                        StatusPill.forStatus(item.status)
+                        connectorStatusBadge(for: item)
                     }
                     Text(item.description)
                         .font(.callout)
@@ -266,12 +329,16 @@ struct ConnectorsView: View {
             // Primary action buttons
             HStack(spacing: 8) {
                 if item.detected {
+                    let isConfigSyncHarness = (item.id == "opencode" || item.id == "pi")
+                    let primaryLabel = (isConfigSyncHarness && (item.syncState == "drifted" || item.connected))
+                        ? "Sync Config"
+                        : (item.connected ? "Re-verify" : "Connect")
                     Button {
                         Task { await appState.connectConnector(item.id) }
                     } label: {
                         HStack(spacing: 6) {
                             if isBusy { ProgressView().controlSize(.small) }
-                            Text(item.connected ? "Re-verify" : "Connect")
+                            Text(primaryLabel)
                         }
                     }
                     .buttonStyle(PrimaryActionButtonStyle())
@@ -310,6 +377,26 @@ struct ConnectorsView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+            }
+
+            if let drift = item.driftDetails, !drift.isEmpty {
+                SurfacePanel(padding: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(HarnessPalette.statusWarning)
+                            Text("Config drift detected")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(HarnessPalette.inkPrimary)
+                        }
+                        ForEach(drift, id: \.self) { detail in
+                            Text("• \(detail)")
+                                .font(.caption)
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             if let remediation = item.remediation, !remediation.isEmpty {
@@ -392,6 +479,26 @@ struct ConnectorsView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func connectorStatusBadge(for item: ConnectorItem) -> some View {
+        if let state = item.syncState, !state.isEmpty {
+            switch state {
+            case "synced":
+                StatusPill(label: "Synced", tone: .verified)
+            case "drifted":
+                StatusPill(label: "Drifted", tone: .warning)
+            case "action_required", "permission_required":
+                StatusPill(label: "Action Required", tone: .warning)
+            case "not_configured":
+                StatusPill(label: "Not Configured", tone: .neutral, showDot: false)
+            default:
+                StatusPill.forStatus(item.status)
+            }
+        } else {
+            StatusPill.forStatus(item.status)
         }
     }
 

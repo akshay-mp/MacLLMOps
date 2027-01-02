@@ -1124,6 +1124,120 @@ class LLMOpManager:
             "active": self.active_endpoint(refreshed_rt),
         }
 
+    def fetch_provider_descriptor(self) -> dict[str, Any] | None:
+        """Read canonical ActiveProviderDescriptor from OjasRun Engine v1 API."""
+        code, data, _ = _loopback_get_json(f"{self.ojasrun_base}/api/v1/provider-descriptor", timeout=1.5)
+        if code == 200 and isinstance(data, dict):
+            return data
+        return None
+
+    def fetch_engine_profiles(self) -> list[dict[str, Any]]:
+        """Read saved per-model optimization profiles from OjasRun Engine v1 API."""
+        code, data, _ = _loopback_get_json(f"{self.ojasrun_base}/api/v1/profiles", timeout=1.5)
+        if code == 200 and isinstance(data, dict) and isinstance(data.get("profiles"), list):
+            return [p for p in data["profiles"] if isinstance(p, dict)]
+        return []
+
+    def preflight_model(self, model_id: str, *, path: str | None = None, goal: str = "solo_fast") -> dict[str, Any]:
+        """Run Engine live preflight (estimated available memory, competing runtimes, port conflict)."""
+        cleaned = str(model_id or "").strip()
+        if not cleaned:
+            raise ValueError("model_id is required")
+        target = str(self._resolve_onboard_path(path)) if path else cleaned
+        code, data, err = _loopback_post_json(
+            f"{self.ojasrun_base}/api/v1/preflight",
+            {"target": target, "goal": goal},
+            headers=_ojasrun_control_headers(self.ojasrun_base),
+            timeout=10.0,
+        )
+        if code == 200 and isinstance(data, dict):
+            return {"ok": True, **data}
+        return {
+            "ok": False,
+            "error": (data.get("detail") if isinstance(data, dict) else None) or err or f"HTTP {code}",
+        }
+
+    def onboard_and_sync(
+        self,
+        model_id: str,
+        *,
+        path: str | None = None,
+        goal: str = "solo_fast",
+        connectors: Any | None = None,
+        verify: bool = True,
+        force: bool = False,
+        force_verify: bool = False,
+    ) -> dict[str, Any]:
+        """Transactional Engine activation + independent downstream harness sync (decoupled)."""
+        cleaned = str(model_id or "").strip()
+        if not cleaned:
+            raise ValueError("model_id is required")
+        raw_path = path
+        if not raw_path:
+            discovered = self.discover_local_models()
+            matched = next((m for m in discovered if m["id"] == cleaned or m["name"] == cleaned), None)
+            if matched and matched.get("path"):
+                raw_path = str(matched["path"])
+        target = str(self._resolve_onboard_path(raw_path)) if raw_path else cleaned
+        payload: dict[str, Any] = {
+            "local_path": target if raw_path else None,
+            "target": None if raw_path else cleaned,
+            "goal": goal,
+            "verify": bool(verify),
+            "force": bool(force),
+            "force_verify": bool(force_verify),
+        }
+        payload = {k: v for k, v in payload.items() if v is not None}
+        code, data, err = _loopback_post_json(
+            f"{self.ojasrun_base}/api/v1/activate",
+            payload,
+            headers=_ojasrun_control_headers(self.ojasrun_base),
+            timeout=180.0,
+        )
+        if code == 404:
+            # Older OjasRun install fallback
+            return self.serve_model(cleaned, path=raw_path, verify=verify)
+        if code != 200 or not isinstance(data, dict):
+            msg = (data.get("detail") if isinstance(data, dict) else None) or err or f"HTTP {code}"
+            return {
+                "ok": False,
+                "engine_activated": False,
+                "blocked_by_preflight": False,
+                "error": redact_secrets(str(msg)),
+                "harness_sync": None,
+            }
+        engine_activated = bool(data.get("engine_activated"))
+        desc = data.get("provider_descriptor") if isinstance(data.get("provider_descriptor"), dict) else None
+        if engine_activated and desc and desc.get("active_model"):
+            with path_lock(self.state_path):
+                state = self._load_state()
+                state["active_model_id"] = str(desc["active_model"])
+                state["active_base_url"] = validate_loopback_url(str(desc.get("openai_base_url") or f"{self.ojasrun_base}/v1"))
+                state["active_source"] = "ojasrun"
+                self._save_state(state)
+        harness_sync = None
+        if engine_activated and connectors is not None and hasattr(connectors, "sync_all_connected"):
+            try:
+                harness_sync = connectors.sync_all_connected(desc)
+            except Exception as exc:
+                harness_sync = {"ok": False, "synced_count": 0, "results": [], "error": redact_secrets(str(exc))}
+        self.audit.log(
+            "llmop.onboard_and_sync",
+            outcome="ok" if engine_activated else "failed",
+            target=cleaned,
+            details={
+                "activation_id": data.get("activation_id"),
+                "engine_activated": engine_activated,
+                "recovery_state": data.get("recovery_state"),
+                "harness_synced": (harness_sync or {}).get("synced_count") if harness_sync else None,
+            },
+        )
+        return {
+            **data,
+            "ok": engine_activated,
+            "harness_sync": harness_sync,
+        }
+
     def add_model_dir(self, folder: str) -> dict[str, Any]:
         resolved = validate_workspace_path(folder, state_dir=self.state_dir)
         with path_lock(self.state_path):
@@ -1169,6 +1283,15 @@ class LLMOpManager:
         ):
             live_map.setdefault(str(rt_info["model"]), f"{self.ojasrun_base}/v1")
 
+        # Collect saved OjasRun Engine profiles so UI shows Running / On demand / Not optimized
+        profiles_by_id: dict[str, dict[str, Any]] = {}
+        if runtime.get("ojasrun_online"):
+            for prof in self.fetch_engine_profiles():
+                pid = str(prof.get("model_id") or "").lower()
+                if pid:
+                    profiles_by_id[pid] = prof
+                    profiles_by_id[pid.rsplit("/", 1)[-1]] = prof
+
         active_id = self._load_state().get("active_model_id")
         models: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
@@ -1202,6 +1325,12 @@ class LLMOpManager:
                 seen_paths.add(resolved_key)
             fmt, quant = _detect_format_and_quant(f"{model_id} {path or ''}", path=path)
             fit_code, fit_label = estimate_fit_for_ram(size_gb, budget_gb)
+            prof = profiles_by_id.get(key_id) or profiles_by_id.get(key_name)
+            rt_state = (
+                "running"
+                if served_url is not None
+                else ("on_demand" if prof else "stopped")
+            )
             models.append(
                 {
                     "id": model_id,
@@ -1225,6 +1354,9 @@ class LLMOpManager:
                         )
                     ),
                     "dflash_available": bool(path and _dir_has_dflash2(path)),
+                    "profile_verified": bool(prof and prof.get("verified")),
+                    "runtime_state": rt_state,
+                    "capabilities": (prof.get("capabilities") if prof else None),
                 }
             )
 
@@ -1571,9 +1703,12 @@ class LLMOpManager:
         active_plan = rt_cfg.get("active_plan")
         if hw_runtime.get("ojasrun_online"):
             payload: dict[str, Any] = {
-                "max_concurrent_requests": 2 if "rw_concurrency" in chosen_techniques else 1,
                 "paged_ssd_cache_enabled": "auto_kvzip" in chosen_techniques,
             }
+            # Preserve planner-selected concurrency unless rw_concurrency is explicitly enabled/overridden
+            if "rw_concurrency" in chosen_techniques:
+                cur_conc = rt_cfg.get("max_concurrent_requests")
+                payload["max_concurrent_requests"] = cur_conc if (isinstance(cur_conc, int) and cur_conc >= 2) else 2
             if engine_kind == "strata_poly" or (isinstance(active_plan, dict) and "dflash_enabled" in active_plan):
                 payload["dflash_enabled"] = "speculative_decoding" in chosen_techniques
             ctrl_headers = _ojasrun_control_headers(self.ojasrun_base)
@@ -1587,8 +1722,12 @@ class LLMOpManager:
                 hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)
                 confirmed = hw_runtime.get("runtime") or {}
                 non_omlx = engine_kind in ("llama_cpp", "strata_poly")
+                conc_ok = (
+                    "max_concurrent_requests" not in payload
+                    or confirmed.get("max_concurrent_requests") == payload["max_concurrent_requests"]
+                )
                 runtime_applied = (
-                    confirmed.get("max_concurrent_requests") == payload["max_concurrent_requests"]
+                    conc_ok
                     and (non_omlx or confirmed.get("paged_ssd_cache_enabled") == payload["paged_ssd_cache_enabled"])
                 )
                 if not runtime_applied:
@@ -1780,7 +1919,49 @@ class LLMOpManager:
             lambda: {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0}
         )
 
-        if OJASRUN_DB.is_file():
+        # Prefer OjasRun Engine v1 usage aggregation API when online; fall back to read-only SQLite.
+        used_engine_api = False
+        code, engine_usage, _ = _loopback_get_json(
+            f"{self.ojasrun_base}/api/v1/usage?days={USAGE_LOOKBACK_DAYS}&include_test={1 if include_test_traces else 0}",
+            timeout=1.5,
+        )
+        if code == 200 and isinstance(engine_usage, dict) and "by_model" in engine_usage:
+            used_engine_api = True
+            total_requests = int(engine_usage.get("total_requests") or 0)
+            excluded_test_traces = int(engine_usage.get("excluded_test_traces") or 0)
+            prompt_tokens = int(engine_usage.get("prompt_tokens") or 0)
+            completion_tokens = int(engine_usage.get("completion_tokens") or 0)
+            prefix_hits = int(engine_usage.get("prefix_hits") or 0)
+            med_lat = engine_usage.get("median_latency_ms")
+            if isinstance(med_lat, (int, float)):
+                latencies.append(float(med_lat))
+            for mrow in engine_usage.get("by_model") or []:
+                if not isinstance(mrow, dict):
+                    continue
+                mname = str(mrow.get("model") or "unknown")
+                mreq = int(mrow.get("requests") or 0)
+                m = by_model[mname]
+                m["requests"] = mreq
+                m["prompt_tokens"] = int(mrow.get("prompt_tokens") or 0)
+                m["completion_tokens"] = int(mrow.get("completion_tokens") or 0)
+                phr = mrow.get("prefix_hit_rate")
+                if isinstance(phr, (int, float)) and mreq > 0:
+                    m["prefix_hits"] = int(round(float(phr) * mreq))
+                alat = mrow.get("avg_latency_ms")
+                if isinstance(alat, (int, float)):
+                    m["latencies"] = [float(alat)]
+            for drow in engine_usage.get("daily") or []:
+                if not isinstance(drow, dict):
+                    continue
+                day = str(drow.get("day") or "")[:10]
+                if len(day) == 10:
+                    by_day[day] = {
+                        "requests": int(drow.get("requests") or 0),
+                        "prompt_tokens": int(drow.get("prompt_tokens") or 0),
+                        "completion_tokens": int(drow.get("completion_tokens") or 0),
+                    }
+
+        if not used_engine_api and OJASRUN_DB.is_file():
             cutoff_iso = (datetime.now(timezone.utc) - timedelta(days=USAGE_LOOKBACK_DAYS)).isoformat()[:10]
             try:
                 conn = sqlite3.connect(f"file:{OJASRUN_DB}?mode=ro", uri=True)

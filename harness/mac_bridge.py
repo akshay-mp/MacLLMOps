@@ -601,6 +601,7 @@ class BridgeServer:
             state_dir=self.state_dir,
             audit=self.audit,
             active_endpoint_provider=self.llmop.active_endpoint,
+            provider_descriptor_provider=self.llmop.fetch_provider_descriptor,
         )
         self.jobs = JobManager(self.workspace, self.state_dir, self.audit)
         self._httpd: ThreadingHTTPServer | None = None
@@ -927,6 +928,26 @@ class BridgeServer:
                         )
                         self._send_json(200 if res.get("ok") else 422, res)
                         return
+                    if path == "/api/v1/llmop/preflight":
+                        res = bridge.llmop.preflight_model(
+                            str(body.get("model_id", "")),
+                            path=body.get("path"),
+                            goal=str(body.get("goal", "solo_fast")),
+                        )
+                        self._send_json(200 if res.get("ok") else 422, res)
+                        return
+                    if path == "/api/v1/llmop/onboard":
+                        res = bridge.llmop.onboard_and_sync(
+                            str(body.get("model_id", "")),
+                            path=body.get("path"),
+                            goal=str(body.get("goal", "solo_fast")),
+                            connectors=bridge.connectors,
+                            verify=bool(body.get("verify", True)),
+                            force=bool(body.get("force", False)),
+                            force_verify=bool(body.get("force_verify", False)),
+                        )
+                        self._send_json(200 if res.get("ok") else 422, res)
+                        return
                     if path == "/api/v1/llmop/hf/download":
                         dest = Path(str(body["dest_dir"])) if body.get("dest_dir") else None
                         job = bridge.llmop.downloads.start_download(
@@ -951,6 +972,9 @@ class BridgeServer:
                         return
                     if path == "/api/v1/connectors/connect-all":
                         self._send_json(200, bridge.connectors.connect_all_available())
+                        return
+                    if path == "/api/v1/connectors/sync-all":
+                        self._send_json(200, bridge.connectors.sync_all_connected())
                         return
                     if path == "/api/v1/connectors/openbot/dispatch":
                         res = bridge.connectors.dispatch_openbot_task(

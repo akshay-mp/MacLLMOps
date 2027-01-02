@@ -150,6 +150,10 @@ public final class HarnessAPIClient: @unchecked Sendable {
         try await send(ConnectAllResponse.self, path: "/api/v1/connectors/connect-all", method: "POST", body: [:])
     }
 
+    public func syncAllHarnesses() async throws -> HarnessSyncReport {
+        try await send(HarnessSyncReport.self, path: "/api/v1/connectors/sync-all", method: "POST", body: [:], timeout: 60)
+    }
+
     public func dispatchOpenBot(agentId: String, task: String) async throws -> OpenBotDispatchResponse {
         try await send(
             OpenBotDispatchResponse.self,
@@ -254,6 +258,43 @@ public final class HarnessAPIClient: @unchecked Sendable {
             body: payload,
             allowErrorPayload: true,
             timeout: 150
+        )
+    }
+
+    public func preflightModel(modelId: String, path: String? = nil, goal: String = "solo_fast") async throws -> PreflightResponse {
+        var payload: [String: Any] = ["model_id": modelId, "goal": goal]
+        if let path { payload["path"] = path }
+        return try await send(
+            PreflightResponse.self,
+            path: "/api/v1/llmop/preflight",
+            method: "POST",
+            body: payload,
+            allowErrorPayload: true,
+            timeout: 15
+        )
+    }
+
+    public func onboardAndSyncModel(
+        modelId: String,
+        path: String? = nil,
+        goal: String = "solo_fast",
+        verify: Bool = true,
+        force: Bool = false
+    ) async throws -> OnboardSyncResponse {
+        var payload: [String: Any] = [
+            "model_id": modelId,
+            "goal": goal,
+            "verify": verify,
+            "force": force,
+        ]
+        if let path { payload["path"] = path }
+        return try await send(
+            OnboardSyncResponse.self,
+            path: "/api/v1/llmop/onboard",
+            method: "POST",
+            body: payload,
+            allowErrorPayload: true,
+            timeout: 190
         )
     }
 

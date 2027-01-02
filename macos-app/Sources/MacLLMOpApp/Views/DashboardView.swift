@@ -193,7 +193,7 @@ struct DashboardView: View {
             GettingStartedStep(title: "1. Select or download a model", tag: "Models", done: step1Done) { appState.selectedSection = .models },
             GettingStartedStep(title: "2. Optimize & verify live", tag: "Optimize", done: step2Done) { appState.selectedSection = .optimize },
             GettingStartedStep(title: "3. Wire a harness", tag: "Harnesses", done: step3Done) { appState.selectedSection = .harnesses },
-            GettingStartedStep(title: "4. Record real usage in OjasRun", tag: "Usage", done: step4Done) { appState.dashboardMode = .usage },
+            GettingStartedStep(title: "4. Send a prompt from any synced harness", tag: "Usage", done: step4Done) { appState.dashboardMode = .usage },
         ]
     }
 
@@ -767,18 +767,46 @@ struct DashboardView: View {
 
             // Live Optimization Stack strip
             SurfacePanel(padding: 12) {
+                let rt = dash.hardwareRuntime
+                let portLabel = URL(string: rt.ojasrunUrl)?.port.map { ":\($0)" } ?? ""
+                let harnesses = appState.connectors.filter { ($0.role ?? "harness") != "runtime_provider" }
+                let syncedCount = harnesses.filter { $0.syncState == "synced" }.count
+                let driftedCount = harnesses.filter { $0.syncState == "drifted" }.count
+                let engineState = rt.runtime?.state?.replacingOccurrences(of: "_", with: " ").capitalized ?? (rt.ojasrunOnline ? "Online" : "Offline")
+                let reqSuffix = rt.runtime?.activeRequests.map { $0 > 0 ? " · \($0) active req" : "" } ?? ""
+                let activeLabel = (rt.runtime?.model?.isEmpty == false ? rt.runtime?.model : nil)
+                    ?? (dash.activeEndpoint.modelId.isEmpty ? "None" : dash.activeEndpoint.modelId)
                 HStack(spacing: 12) {
-                    let rt = dash.hardwareRuntime
-                    let portLabel = URL(string: rt.ojasrunUrl)?.port.map { ":\($0)" } ?? ""
-                    StatusPill(label: rt.ojasrunOnline ? "OjasRun \(portLabel)" : "OjasRun Offline", tone: rt.ojasrunOnline ? .verified : .warning)
-                    let liveCount = rt.backends.filter(\.reachable).count
-                    let activeLabel = dash.activeEndpoint.modelId.isEmpty ? "None" : dash.activeEndpoint.modelId
-                    Text("\(liveCount) live backend(s) · Active: \(activeLabel)")
-                        .font(.caption)
-                        .foregroundStyle(HarnessPalette.inkSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    StatusPill(label: rt.ojasrunOnline ? "OjasRun \(portLabel) · \(engineState)" : "OjasRun Offline", tone: rt.ojasrunOnline ? .verified : .warning)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Active: \(activeLabel)\(reqSuffix)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(HarnessPalette.inkPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        let verifiedCaps: String = {
+                            guard let caps = appState.activeLocalModel?.capabilities, !caps.isEmpty else { return "" }
+                            let okNames = caps.compactMap { k, v -> String? in
+                                if v.boolValue == true { return k }
+                                if let s = v.stringValue?.lowercased(), s == "verified" || s == "ok" || s == "passed" { return k }
+                                if let obj = v.objectValue, obj["status"]?.stringValue?.lowercased() == "verified" || obj["ok"]?.boolValue == true { return k }
+                                return nil
+                            }.sorted()
+                            return okNames.isEmpty ? "" : " · Verified: \(okNames.joined(separator: ", "))"
+                        }()
+                        Text("Harnesses: \(syncedCount) synced" + (driftedCount > 0 ? " · \(driftedCount) drifted" : "") + verifiedCaps)
+                            .font(.caption2)
+                            .foregroundStyle(driftedCount > 0 ? HarnessPalette.statusWarning : HarnessPalette.inkSecondary)
+                    }
                     Spacer()
+                    if driftedCount > 0 {
+                        Button("Sync Drifted (\(driftedCount))") {
+                            Task { await appState.syncAllHarnesses() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(appState.isSyncingHarnesses)
+                    }
                     Button("Optimize") { appState.selectedSection = .optimize }
                         .buttonStyle(.bordered)
                         .controlSize(.small)

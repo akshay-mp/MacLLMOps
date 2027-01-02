@@ -5,6 +5,7 @@ struct ModelsView: View {
     @Environment(AppState.self) private var appState
     @State private var manualRepoId = ""
     @State private var showNarrowInspector = false
+    @State private var showOnboardLogTail = false
 
     private var selectedLocal: LocalModelEntry? {
         appState.localModels.first { $0.id == appState.selectedModelEntryId } ?? appState.localModels.first
@@ -47,6 +48,35 @@ struct ModelsView: View {
                     downloadsBanner
                         .padding(.horizontal, narrow ? 12 : 16)
                         .padding(.vertical, 8)
+                    Divider()
+                }
+
+                // Queued post-download optimization banner
+                if appState.modelsSubtab == .local,
+                   let pendingId = appState.pendingVerifyModelId,
+                   let pendingEntry = appState.localModels.first(where: { $0.id == pendingId }) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.badge.checkmark")
+                            .foregroundStyle(HarnessPalette.accentText)
+                        Text("\(pendingEntry.name) downloaded while the engine was busy and is queued for optimization.")
+                            .font(.callout)
+                            .foregroundStyle(HarnessPalette.inkPrimary)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("Optimize & Add Now") {
+                            Task { _ = await appState.onboardAndSyncModel(pendingEntry) }
+                        }
+                        .buttonStyle(PrimaryActionButtonStyle(compact: true))
+                        .disabled(appState.servingModelIds.contains(pendingEntry.id))
+                        Button("Dismiss") {
+                            appState.pendingVerifyModelId = nil
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, narrow ? 12 : 16)
+                    .padding(.vertical, 8)
+                    .background(HarnessPalette.surface)
                     Divider()
                 }
 
@@ -168,7 +198,7 @@ struct ModelsView: View {
                             Text("Discovered models")
                                 .font(.headline)
                             Spacer()
-                            Button("Add Folder...") {
+                            Button("+ Add & Optimize Model") {
                                 Task { await appState.addLocalModelFolder() }
                             }
                             .buttonStyle(.bordered)
@@ -197,7 +227,7 @@ struct ModelsView: View {
                             Text("On this Mac")
                                 .font(.headline)
                             Spacer()
-                            Button("Add Folder...") {
+                            Button("+ Add & Optimize Model") {
                                 Task { await appState.addLocalModelFolder() }
                             }
                             .buttonStyle(.bordered)
@@ -249,7 +279,7 @@ struct ModelsView: View {
                         appState.modelsSubtab = .huggingface
                     }
                     .buttonStyle(PrimaryActionButtonStyle(compact: true))
-                    Button("Add Folder...") {
+                    Button("+ Add & Optimize Model") {
                         Task { await appState.addLocalModelFolder() }
                     }
                     .buttonStyle(.bordered)
@@ -285,8 +315,10 @@ struct ModelsView: View {
                 }
             }
             Spacer()
-            if entry.live {
-                StatusPill(label: "Live", tone: .verified)
+            if entry.runtimeState == "running" || entry.live {
+                StatusPill(label: "Running", tone: .verified)
+            } else if entry.runtimeState == "on_demand" || entry.profileVerified == true {
+                StatusPill(label: "On demand", tone: .accent, showDot: false)
             } else {
                 fitPill(entry.fit, label: entry.fit == "comfortable" ? "Fits" : entry.fitLabel)
             }
@@ -303,8 +335,12 @@ struct ModelsView: View {
                         Text(entry.name)
                             .font(.title3.weight(.semibold))
                             .textSelection(.enabled)
-                        if entry.live {
-                            StatusPill(label: "Served Live", tone: .verified)
+                        if entry.runtimeState == "running" || entry.live {
+                            StatusPill(label: "Running", tone: .verified)
+                        } else if entry.runtimeState == "on_demand" || entry.profileVerified == true {
+                            StatusPill(label: "On demand", tone: .accent, showDot: false)
+                        } else {
+                            StatusPill(label: "Stopped", tone: .neutral, showDot: false)
                         }
                         if entry.isActive {
                             StatusPill(label: "Active", tone: .accent)
@@ -319,57 +355,35 @@ struct ModelsView: View {
 
             // Action buttons
             let isServing = appState.servingModelIds.contains(entry.id)
+            let isKnownOptimized = entry.live || entry.profileVerified == true
             HStack(spacing: 10) {
-                if entry.live {
-                    Button {
-                        Task {
-                            if await appState.selectModel(entry) {
-                                showNarrowInspector = false
-                                appState.selectedSection = .optimize
-                            }
+                Button {
+                    Task { _ = await appState.onboardAndSyncModel(entry, force: false) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isServing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: isKnownOptimized ? "bolt.circle.fill" : "wand.and.stars")
                         }
-                    } label: {
-                        Label("Optimize This Model", systemImage: "wand.and.stars")
+                        Text(isServing ? "Activating..." : (isKnownOptimized ? "Activate & Sync" : "Optimize & Add to Harnesses"))
                     }
-                    .buttonStyle(PrimaryActionButtonStyle())
-                } else {
-                    Button {
-                        Task { await appState.serveModel(entry) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isServing {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "play.circle.fill")
-                            }
-                            Text(isServing ? "Loading..." : "Load into OjasRun")
-                        }
-                    }
-                    .buttonStyle(PrimaryActionButtonStyle())
-                    .disabled(isServing || entry.path == nil)
-                    .help(entry.path == nil ? "No local weight directory recorded for this model." : "Onboard and start serving this model in OjasRun so it can be benchmarked live.")
-
-                    Button {
-                        Task {
-                            if await appState.selectModel(entry) {
-                                showNarrowInspector = false
-                                appState.selectedSection = .optimize
-                            }
-                        }
-                    } label: {
-                        Label("Optimize This Model", systemImage: "wand.and.stars")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(true)
-                    .help("Load this model into OjasRun first so optimization can benchmark it live.")
                 }
+                .buttonStyle(PrimaryActionButtonStyle())
+                .disabled(isServing || (entry.path == nil && !entry.live))
+                .help(entry.path == nil && !entry.live ? "No local weight directory recorded for this model." : "Run live memory preflight, activate in OjasRun, verify capabilities, and sync connected harnesses.")
 
-                if !entry.isActive {
-                    Button("Set Active") {
-                        Task { await appState.selectModel(entry) }
+                Button {
+                    Task {
+                        if await appState.selectModel(entry) {
+                            showNarrowInspector = false
+                            appState.selectedSection = .optimize
+                        }
                     }
-                    .buttonStyle(.bordered)
+                } label: {
+                    Label("Advanced Tuning", systemImage: "slider.horizontal.3")
                 }
+                .buttonStyle(.bordered)
 
                 if let path = entry.path {
                     Button("Reveal in Finder") {
@@ -377,6 +391,21 @@ struct ModelsView: View {
                     }
                     .buttonStyle(.bordered)
                 }
+            }
+
+            // Capability pills (honest status preserved from engine registry)
+            if let caps = entry.capabilities, !caps.isEmpty {
+                capabilityPillsRow(caps)
+            }
+
+            // Live preflight check panel
+            if let pf = appState.lastPreflightByModelId[entry.id] {
+                preflightPanel(pf, entry: entry, isServing: isServing)
+            }
+
+            // Staged activation & harness sync result card
+            if let res = appState.lastOnboardResult {
+                onboardResultPanel(res, entry: entry, isServing: isServing)
             }
 
             if let serveErr = appState.modelServeErrors[entry.id], !serveErr.isEmpty {
@@ -554,10 +583,16 @@ struct ModelsView: View {
                     .disabled(!manualRepoId.contains("/") || !appState.hfCliAvailable)
                 }
 
-                Toggle("Keep Mac awake during downloads (caffeinate)", isOn: $bindable.keepAwakeDuringDownloads)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-                    .foregroundStyle(HarnessPalette.inkSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Keep Mac awake during downloads (caffeinate)", isOn: $bindable.keepAwakeDuringDownloads)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                    Toggle("Auto-optimize & add to harnesses when engine is idle", isOn: $bindable.autoOptimizeAfterDownload)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                }
 
                 // Active Downloads tray
                 if !appState.hfDownloads.isEmpty {
@@ -637,7 +672,7 @@ struct ModelsView: View {
                                     }
                                     Spacer()
                                     fitPill(item.fit, label: item.fit == "comfortable" ? "Fits" : item.fitLabel)
-                                    Button(isDownloading ? "Downloading" : (alreadyLocal ? "Redownload" : "Download")) {
+                                    Button(isDownloading ? "Downloading" : (alreadyLocal ? "Redownload" : "Download & Optimize")) {
                                         Task { await appState.startHFDownload(repoId: item.repoId) }
                                     }
                                     .buttonStyle(.bordered)
@@ -660,6 +695,227 @@ struct ModelsView: View {
         .task {
             if appState.hfResults.isEmpty && !appState.hfSearching {
                 await appState.searchHuggingFace()
+            }
+        }
+    }
+
+    private func capabilityPillsRow(_ caps: [String: JSONValue]) -> some View {
+        let keys = caps.keys.sorted()
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(keys, id: \.self) { key in
+                    let val = caps[key]
+                    let (label, tone) = formatCapabilityPill(key: key, value: val)
+                    StatusPill(label: label, tone: tone, showDot: false)
+                }
+            }
+        }
+    }
+
+    private func formatCapabilityPill(key: String, value: JSONValue?) -> (String, StatusPill.Tone) {
+        let name = key.replacingOccurrences(of: "_", with: " ").capitalized
+        if let b = value?.boolValue {
+            return ("\(name): \(b ? "Verified" : "Unsupported")", b ? .verified : .neutral)
+        }
+        if let s = value?.stringValue {
+            let lower = s.lowercased()
+            if lower == "verified" || lower == "ok" || lower == "passed" {
+                return ("\(name): Verified", .verified)
+            } else if lower == "unsupported" || lower == "not_supported" {
+                return ("\(name): Unsupported", .neutral)
+            } else if lower.hasPrefix("skipped") {
+                return ("\(name): Skipped", .neutral)
+            } else if lower == "failed" || lower == "error" {
+                return ("\(name): Failed", .danger)
+            }
+            return ("\(name): \(s)", .neutral)
+        }
+        if let obj = value?.objectValue {
+            let statusStr = obj["status"]?.stringValue?.lowercased()
+            if let s = statusStr {
+                return formatCapabilityPill(key: key, value: .string(s))
+            }
+            if let ok = obj["ok"]?.boolValue {
+                return ("\(name): \(ok ? "Verified" : "Unverified")", ok ? .verified : .warning)
+            }
+            if let passed = obj["passed"]?.boolValue {
+                return ("\(name): \(passed ? "Verified" : "Failed")", passed ? .verified : .danger)
+            }
+        }
+        if let n = value?.intValue {
+            return ("\(name): \(n)", .neutral)
+        }
+        return ("\(name): Unverified", .neutral)
+    }
+
+    private func preflightPanel(_ pf: PreflightReport, entry: LocalModelEntry, isServing: Bool) -> some View {
+        let tone: StatusPill.Tone = pf.status == "block" ? .danger : (pf.status == "warn" ? .warning : .verified)
+        let title: String = pf.status == "block" ? "Preflight Blocked" : (pf.status == "warn" ? "Preflight Warning" : "Preflight Ready")
+        let showForce = pf.status == "block" || appState.lastOnboardResult?.blockedByPreflight == true
+        return SurfacePanel(padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Live memory preflight")
+                        .font(.callout.weight(.semibold))
+                    StatusPill(label: title, tone: tone, showDot: false)
+                    Spacer()
+                    if showForce {
+                        Button("Activate Anyway (Force)") {
+                            Task { _ = await appState.onboardAndSyncModel(entry, force: true) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isServing)
+                    }
+                }
+                HStack(spacing: 14) {
+                    if let avail = pf.estimatedAvailableGb {
+                        Text("Est. available: \(MetricFormatting.gigabytes(avail))")
+                            .font(.caption.monospacedDigit())
+                    }
+                    if let need = pf.neededGb {
+                        Text("Needed: \(MetricFormatting.gigabytes(need))")
+                            .font(.caption.monospacedDigit())
+                    }
+                    if let credit = pf.ojasrunUnloadableGb, credit > 0 {
+                        Text("Includes \(MetricFormatting.gigabytes(credit)) unloadable OjasRun model")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                    }
+                }
+                if let portErr = pf.portConflict, !portErr.isEmpty {
+                    Text("Port conflict: \(portErr)")
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.statusDanger)
+                }
+                if let warnings = pf.warnings, !warnings.isEmpty {
+                    ForEach(warnings, id: \.self) { w in
+                        Text("• \(w)")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.statusWarning)
+                    }
+                }
+                if let runtimes = pf.competingRuntimes, !runtimes.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Other runtimes using memory (stop manually if needed):")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                        ForEach(runtimes) { rt in
+                            let portsText = (rt.ports ?? []).isEmpty ? "" : " · ports \((rt.ports ?? []).map(String.init).joined(separator: ", "))"
+                            Text("\(rt.name) (\(rt.ownerApp)) · \(MetricFormatting.gigabytes(rt.memoryGb))\(portsText)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(HarnessPalette.inkSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func onboardResultPanel(_ res: OnboardSyncResponse, entry: LocalModelEntry, isServing: Bool) -> some View {
+        let engineOk = res.engineActivated == true
+        let hasSyncIssues = (res.harnessSync?.results ?? []).contains { !$0.ok && !$0.skipped }
+        return SurfacePanel(padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Last activation result")
+                        .font(.callout.weight(.semibold))
+                    StatusPill(
+                        label: engineOk ? (hasSyncIssues ? "Engine OK · Sync Needed" : "Activated & Synced") : (res.blockedByPreflight == true ? "Blocked" : "Failed"),
+                        tone: engineOk ? (hasSyncIssues ? .warning : .verified) : .danger
+                    )
+                    Spacer()
+                    if engineOk || hasSyncIssues {
+                        Button("Retry Harness Sync") {
+                            Task { await appState.syncAllHarnesses() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(appState.isSyncingHarnesses)
+                    }
+                    if res.blockedByPreflight == true {
+                        Button("Activate Anyway (Force)") {
+                            Task { _ = await appState.onboardAndSyncModel(entry, force: true) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(isServing)
+                    }
+                    Button {
+                        appState.lastOnboardResult = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss activation result")
+                }
+
+                // Engine stage
+                HStack(spacing: 6) {
+                    Text("Engine:")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(HarnessPalette.inkSecondary)
+                    if engineOk {
+                        Text("Activated & verified in OjasRun")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.statusVerified)
+                    } else if let recovery = res.recoveryState, !recovery.isEmpty {
+                        Text("Not activated (\(recovery))")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.statusDanger)
+                    } else {
+                        Text(res.error ?? "Not activated")
+                            .font(.caption)
+                            .foregroundStyle(HarnessPalette.statusDanger)
+                    }
+                }
+                if let err = res.error, !err.isEmpty, !engineOk {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(HarnessPalette.inkPrimary)
+                        .textSelection(.enabled)
+                }
+                if let tail = res.logTail, !tail.isEmpty {
+                    DisclosureGroup("Startup log tail", isExpanded: $showOnboardLogTail) {
+                        Text(tail)
+                            .font(.caption2.monospaced())
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(HarnessPalette.canvas))
+                    }
+                    .font(.caption)
+                }
+
+                // Capabilities stage
+                if let caps = res.capabilities, !caps.isEmpty {
+                    capabilityPillsRow(caps)
+                }
+
+                // Harness sync stage
+                if let results = res.harnessSync?.results, !results.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Harness sync")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(HarnessPalette.inkSecondary)
+                        ForEach(results) { item in
+                            HStack(spacing: 6) {
+                                StatusPill(
+                                    label: item.ok ? "Synced" : (item.skipped ? "Skipped" : "Failed"),
+                                    tone: item.ok ? .verified : (item.skipped ? .neutral : .danger),
+                                    showDot: false
+                                )
+                                Text(item.id)
+                                    .font(.caption.weight(.medium))
+                                Text(item.message)
+                                    .font(.caption2)
+                                    .foregroundStyle(HarnessPalette.inkSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

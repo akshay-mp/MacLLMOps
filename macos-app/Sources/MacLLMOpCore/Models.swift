@@ -149,10 +149,13 @@ public struct LocalEndpointInfo: Equatable, Identifiable, Sendable {
 public struct ConnectorItem: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
+    public let role: String?
     public let category: String
     public let protocolName: String
     public let description: String
     public let status: String
+    public let syncState: String?
+    public let driftDetails: [String]?
     public let detected: Bool
     public let connected: Bool
     public let executablePath: String?
@@ -169,9 +172,11 @@ public struct ConnectorItem: Codable, Identifiable, Equatable, Sendable {
     public let metadata: [String: JSONValue]
 
     enum CodingKeys: String, CodingKey {
-        case id, name, category, description, status, detected, connected, version
+        case id, name, role, category, description, status, detected, connected, version
         case isolation, remediation, capabilities, metadata
         case protocolName = "protocol"
+        case syncState = "sync_state"
+        case driftDetails = "drift_details"
         case executablePath = "executable_path"
         case appPath = "app_path"
         case canLaunch = "can_launch"
@@ -653,18 +658,40 @@ public struct LiveBackendInfo: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+public struct EngineRuntimeStatus: Codable, Equatable, Sendable {
+    public let state: String?
+    public let model: String?
+    public let activeRequests: Int?
+    public let maxConcurrentRequests: Int?
+    public let engineKind: String?
+    public let ramWarning: String?
+    public let wiredLimitWarning: String?
+    public let lastError: String?
+
+    enum CodingKeys: String, CodingKey {
+        case state, model
+        case activeRequests = "active_requests"
+        case maxConcurrentRequests = "max_concurrent_requests"
+        case engineKind = "engine_kind"
+        case ramWarning = "ram_warning"
+        case wiredLimitWarning = "wired_limit_warning"
+        case lastError = "last_error"
+    }
+}
+
 public struct HardwareRuntimeSnapshot: Codable, Sendable {
     public let ojasrunOnline: Bool
     public let ojasrunUrl: String
     public let ojasrunError: String?
     public let hardware: HardwareTelemetry
     public let backends: [LiveBackendInfo]
+    public let runtime: EngineRuntimeStatus?
     public let lanes: [String: JSONValue]?
     public let kvZip: [String: JSONValue]?
     public let kvCache: [String: JSONValue]?
 
     enum CodingKeys: String, CodingKey {
-        case hardware, backends, lanes
+        case hardware, backends, runtime, lanes
         case ojasrunOnline = "ojasrun_online"
         case ojasrunUrl = "ojasrun_url"
         case ojasrunError = "ojasrun_error"
@@ -934,14 +961,19 @@ public struct LocalModelEntry: Codable, Identifiable, Equatable, Sendable {
     public let live: Bool
     public let baseUrl: String?
     public let isActive: Bool
+    public let profileVerified: Bool?
+    public let runtimeState: String?
+    public let capabilities: [String: JSONValue]?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, source, format, quantization, path, fit, live
+        case id, name, source, format, quantization, path, fit, live, capabilities
         case sizeGb = "size_gb"
         case sizeTruncated = "size_truncated"
         case fitLabel = "fit_label"
         case baseUrl = "base_url"
         case isActive = "is_active"
+        case profileVerified = "profile_verified"
+        case runtimeState = "runtime_state"
     }
 }
 
@@ -1065,5 +1097,108 @@ public struct OptimizeRunResponse: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case ok, receipt, optimization
         case beforeAfter = "before_after"
+    }
+}
+
+public struct CompetingRuntimeInfo: Codable, Identifiable, Equatable, Sendable {
+    public var id: Int { pid }
+    public let pid: Int
+    public let name: String
+    public let ownerApp: String
+    public let memoryGb: Double
+    public let ports: [Int]?
+    public let isOjasrunManaged: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case pid, name, ports
+        case ownerApp = "owner_app"
+        case memoryGb = "memory_gb"
+        case isOjasrunManaged = "is_ojasrun_managed"
+    }
+}
+
+public struct PreflightReport: Codable, Equatable, Sendable {
+    public let status: String
+    public let estimatedAvailableGb: Double?
+    public let reclaimableRamGb: Double?
+    public let ojasrunUnloadableGb: Double?
+    public let competingExternalGb: Double?
+    public let neededGb: Double?
+    public let safetyMarginGb: Double?
+    public let wiredLimitMb: Int?
+    public let wiredLimitRecommendedMb: Int?
+    public let wiredLimitOk: Bool?
+    public let competingRuntimes: [CompetingRuntimeInfo]?
+    public let portConflict: String?
+    public let warnings: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case status, warnings
+        case estimatedAvailableGb = "estimated_available_gb"
+        case reclaimableRamGb = "reclaimable_ram_gb"
+        case ojasrunUnloadableGb = "ojasrun_unloadable_gb"
+        case competingExternalGb = "competing_external_gb"
+        case neededGb = "needed_gb"
+        case safetyMarginGb = "safety_margin_gb"
+        case wiredLimitMb = "wired_limit_mb"
+        case wiredLimitRecommendedMb = "wired_limit_recommended_mb"
+        case wiredLimitOk = "wired_limit_ok"
+        case competingRuntimes = "competing_runtimes"
+        case portConflict = "port_conflict"
+    }
+}
+
+public struct PreflightResponse: Codable, Sendable {
+    public let ok: Bool
+    public let preflight: PreflightReport?
+    public let error: String?
+}
+
+public struct HarnessSyncResultItem: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let ok: Bool
+    public let skipped: Bool
+    public let syncState: String?
+    public let message: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, ok, skipped, message
+        case syncState = "sync_state"
+    }
+}
+
+public struct HarnessSyncReport: Codable, Sendable {
+    public let ok: Bool
+    public let syncedCount: Int?
+    public let results: [HarnessSyncResultItem]?
+    public let error: String?
+    public let connectors: [ConnectorItem]?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, results, error, connectors
+        case syncedCount = "synced_count"
+    }
+}
+
+public struct OnboardSyncResponse: Codable, Sendable {
+    public let ok: Bool
+    public let activationId: String?
+    public let engineActivated: Bool?
+    public let blockedByPreflight: Bool?
+    public let error: String?
+    public let logTail: String?
+    public let recoveryState: String?
+    public let preflight: PreflightReport?
+    public let capabilities: [String: JSONValue]?
+    public let harnessSync: HarnessSyncReport?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, error, preflight, capabilities
+        case activationId = "activation_id"
+        case engineActivated = "engine_activated"
+        case blockedByPreflight = "blocked_by_preflight"
+        case logTail = "log_tail"
+        case recoveryState = "recovery_state"
+        case harnessSync = "harness_sync"
     }
 }

@@ -170,4 +170,133 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try MetalWiredLimitController.buildAppleScript(targetMB: 1024))
         XCTAssertThrowsError(try MetalWiredLimitController.buildAppleScript(targetMB: 999_999))
     }
+
+    func testEngineV1ModelsDecodeCleanly() throws {
+        let preflightJSON = """
+        {
+          "status": "warn",
+          "estimated_available_gb": 34.5,
+          "reclaimable_ram_gb": 18.0,
+          "ojasrun_unloadable_gb": 16.5,
+          "competing_external_gb": 2.0,
+          "needed_gb": 22.0,
+          "safety_margin_gb": 4.0,
+          "wired_limit_mb": 42000,
+          "wired_limit_recommended_mb": 42000,
+          "wired_limit_ok": true,
+          "competing_runtimes": [
+            { "pid": 4321, "name": "llama-server", "owner_app": "Atomic Chat", "memory_gb": 2.0, "ports": [8080], "is_ojasrun_managed": false }
+          ],
+          "port_conflict": null,
+          "warnings": ["Close unused runtimes for headroom"]
+        }
+        """.data(using: .utf8)!
+        let pf = try JSONDecoder().decode(PreflightReport.self, from: preflightJSON)
+        XCTAssertEqual(pf.status, "warn")
+        XCTAssertEqual(pf.ojasrunUnloadableGb, 16.5)
+        XCTAssertEqual(pf.competingRuntimes?.first?.ownerApp, "Atomic Chat")
+        XCTAssertEqual(pf.competingRuntimes?.first?.ports, [8080])
+
+        let onboardJSON = """
+        {
+          "ok": true,
+          "activation_id": "act-1",
+          "engine_activated": true,
+          "blocked_by_preflight": false,
+          "error": null,
+          "log_tail": null,
+          "recovery_state": null,
+          "capabilities": { "tools": "verified", "vision": "unsupported" },
+          "harness_sync": {
+            "ok": true,
+            "synced_count": 1,
+            "results": [
+              { "id": "opencode", "ok": true, "skipped": false, "sync_state": "synced", "message": "Synced 2 models" }
+            ]
+          }
+        }
+        """.data(using: .utf8)!
+        let onboard = try JSONDecoder().decode(OnboardSyncResponse.self, from: onboardJSON)
+        XCTAssertEqual(onboard.engineActivated, true)
+        XCTAssertEqual(onboard.capabilities?["tools"]?.stringValue, "verified")
+        XCTAssertEqual(onboard.harnessSync?.results?.first?.syncState, "synced")
+
+        let connectorJSON = """
+        {
+          "id": "opencode",
+          "name": "OpenCode",
+          "role": "harness",
+          "category": "coding_agent",
+          "protocol": "OpenCode JSONC",
+          "description": "Test",
+          "status": "verified",
+          "sync_state": "drifted",
+          "drift_details": ["Missing alias ojasrun/active"],
+          "detected": true,
+          "connected": false,
+          "executable_path": "/opt/homebrew/bin/opencode",
+          "app_path": null,
+          "version": "1.0",
+          "isolation": "sandbox-exec",
+          "can_launch": false,
+          "can_dispatch": false,
+          "last_checked": null,
+          "last_error": null,
+          "remediation": null,
+          "capabilities": ["config_sync"],
+          "config_snippet": "{}",
+          "metadata": {}
+        }
+        """.data(using: .utf8)!
+        let conn = try JSONDecoder().decode(ConnectorItem.self, from: connectorJSON)
+        XCTAssertEqual(conn.role, "harness")
+        XCTAssertEqual(conn.syncState, "drifted")
+        XCTAssertEqual(conn.driftDetails, ["Missing alias ojasrun/active"])
+
+        let localModelJSON = """
+        {
+          "id": "qwen3-coder",
+          "name": "qwen3-coder",
+          "source": "local_disk",
+          "format": "mlx",
+          "quantization": "4bit",
+          "path": "/models/qwen3-coder",
+          "size_gb": 16.5,
+          "size_truncated": false,
+          "fit": "comfortable",
+          "fit_label": "Comfortable",
+          "live": false,
+          "base_url": null,
+          "is_active": false,
+          "profile_verified": true,
+          "runtime_state": "on_demand",
+          "capabilities": { "text": true }
+        }
+        """.data(using: .utf8)!
+        let lm = try JSONDecoder().decode(LocalModelEntry.self, from: localModelJSON)
+        XCTAssertEqual(lm.profileVerified, true)
+        XCTAssertEqual(lm.runtimeState, "on_demand")
+        XCTAssertEqual(lm.capabilities?["text"]?.boolValue, true)
+
+        let hwSnapshotJSON = """
+        {
+          "ojasrun_online": true,
+          "ojasrun_url": "http://127.0.0.1:8765",
+          "ojasrun_error": null,
+          "hardware": { "chip_name": "Apple M5 Pro" },
+          "backends": [],
+          "runtime": {
+            "state": "running_managed",
+            "model": "qwen3-coder",
+            "active_requests": 1,
+            "max_concurrent_requests": 2,
+            "engine_kind": "omlx"
+          }
+        }
+        """.data(using: .utf8)!
+        let hw = try JSONDecoder().decode(HardwareRuntimeSnapshot.self, from: hwSnapshotJSON)
+        XCTAssertEqual(hw.runtime?.state, "running_managed")
+        XCTAssertEqual(hw.runtime?.activeRequests, 1)
+        XCTAssertEqual(hw.runtime?.engineKind, "omlx")
+    }
 }

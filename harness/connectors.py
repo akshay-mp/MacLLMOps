@@ -24,6 +24,7 @@ import selectors
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -187,6 +188,64 @@ def _plist_value(app_bundle: Path, key: str) -> str | None:
     return None
 
 
+_COMMIT_HASH_RE = re.compile(r"^[0-9a-f]{40}$", re.IGNORECASE)
+OPENCODE_CONFIG_PATH = Path.home() / ".config" / "opencode" / "opencode.jsonc"
+OPENBOT_DB_PATH = OPENBOT_SUPPORT / "openbot.db"
+
+
+def _strip_jsonc_comments(text: str) -> str:
+    """Strip // and /* */ comments while preserving string literals (e.g., URLs)."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    escape = False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    cleaned = "".join(out)
+    # Remove simple trailing commas before } or ]
+    return re.sub(r",\s*([}\]])", r"\1", cleaned)
+
+
+def _parse_jsonc(text: str) -> tuple[dict[str, Any], bool]:
+    """Parse JSON or JSONC. Returns (dict, had_comments)."""
+    try:
+        parsed = json.loads(text)
+        return (parsed if isinstance(parsed, dict) else {}), False
+    except ValueError:
+        stripped = _strip_jsonc_comments(text)
+        parsed = json.loads(stripped)
+        return (parsed if isinstance(parsed, dict) else {}), True
+
+
 class ConnectorRegistry:
     """Manages discovery, one-click connection, testing, and disconnection."""
 
@@ -197,6 +256,9 @@ class ConnectorRegistry:
         state_dir: Path,
         audit: AuditLogger | None = None,
         active_endpoint_provider: Callable[[], dict[str, Any]] | None = None,
+        provider_descriptor_provider: Callable[[], dict[str, Any] | None] | None = None,
+        opencode_config_path: Path | None = None,
+        openbot_db_path: Path | None = None,
     ) -> None:
         self.workspace = Path(workspace).resolve()
         self.state_dir = Path(state_dir).resolve()
@@ -204,6 +266,9 @@ class ConnectorRegistry:
         self.state_path = self.connectors_dir / "state.json"
         self.audit = audit or AuditLogger(self.state_dir)
         self._active_endpoint_provider = active_endpoint_provider
+        self._provider_descriptor_provider = provider_descriptor_provider
+        self.opencode_config_path = opencode_config_path or OPENCODE_CONFIG_PATH
+        self.openbot_db_path = openbot_db_path or OPENBOT_DB_PATH
         self._cache_lock = threading.Lock()
         self._cache_ts: float = 0.0
         self._cache_items: list[dict[str, Any]] | None = None
@@ -256,6 +321,270 @@ class ConnectorRegistry:
                 pass
         return "http://127.0.0.1:8765/v1", ""
 
+    def _provider_descriptor(self) -> dict[str, Any] | None:
+        if self._provider_descriptor_provider is not None:
+            try:
+                desc = self._provider_descriptor_provider()
+                if isinstance(desc, dict) and desc.get("openai_base_url"):
+                    return desc
+            except Exception:
+                pass
+        url, mid = self._active_endpoint_defaults()
+        if not mid:
+            return None
+        return {
+            "active_model": mid,
+            "engine_kind": "omlx",
+            "openai_base_url": url,
+            "anthropic_base_url": url.removesuffix("/v1"),
+            "context_limit": 65536,
+            "output_limit": 16384,
+            "is_vlm": False,
+            "vision_enabled": False,
+            "supports_tools": True,
+            "verified": False,
+            "registered_models": [],
+        }
+
+    def _inspect_opencode_drift(self, descriptor: dict[str, Any] | None) -> tuple[str, list[str]]:
+        if not self.opencode_config_path.is_file():
+            return "not_configured", []
+        if descriptor is None or not descriptor.get("active_model"):
+            return "not_configured", []
+        try:
+            data, _had_comments = _parse_jsonc(self.opencode_config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return "action_required", [f"Could not parse opencode.jsonc: {str(exc)[:120]}"]
+        providers = data.get("provider")
+        if not isinstance(providers, dict) or "ojasrun-local" not in providers:
+            return "not_configured", ["ojasrun-local provider is not configured in opencode.jsonc."]
+        prov = providers["ojasrun-local"]
+        if not isinstance(prov, dict):
+            return "drifted", ["ojasrun-local provider entry is malformed."]
+        drift: list[str] = []
+        opts = prov.get("options") if isinstance(prov.get("options"), dict) else {}
+        expected_url = str(descriptor.get("openai_base_url") or "")
+        if expected_url and opts.get("baseURL") != expected_url:
+            drift.append(f"baseURL is {opts.get('baseURL')!r} (expected {expected_url!r})")
+        models = prov.get("models") if isinstance(prov.get("models"), dict) else {}
+        active_model = str(descriptor.get("active_model") or "")
+        if "active" not in models or not isinstance(models.get("active"), dict) or models["active"].get("id") != "ojasrun/active":
+            drift.append("Missing strict alias 'active' -> 'ojasrun/active'.")
+        else:
+            exp_ctx = int(descriptor.get("context_limit") or 65536)
+            got_ctx = (models["active"].get("limit") or {}).get("context")
+            if got_ctx != exp_ctx:
+                drift.append(f"active context limit is {got_ctx} (expected {exp_ctx}).")
+            exp_input = ["text", "image"] if (descriptor.get("is_vlm") and descriptor.get("vision_enabled")) else ["text"]
+            got_input = (models["active"].get("modalities") or {}).get("input")
+            if got_input != exp_input:
+                drift.append(f"active modalities.input is {got_input} (expected {exp_input}).")
+        for key, entry in models.items():
+            if isinstance(entry, dict):
+                eid = str(entry.get("id") or "")
+                if _COMMIT_HASH_RE.fullmatch(key) or _COMMIT_HASH_RE.fullmatch(eid):
+                    drift.append(f"Stale commit-hash model entry present: {key}.")
+        reg_models = descriptor.get("registered_models") or []
+        for rec in reg_models:
+            if isinstance(rec, dict) and rec.get("verified") and rec.get("slug"):
+                slug = str(rec["slug"])
+                if slug not in models:
+                    drift.append(f"Verified model missing from opencode.jsonc: {rec.get('model_id')}.")
+        if active_model and not any(isinstance(e, dict) and e.get("id") == active_model for e in models.values()):
+            drift.append(f"Active model '{active_model}' not listed in opencode.jsonc.")
+        if drift:
+            return "drifted", drift
+        return "synced", []
+
+    def _sync_opencode_from_descriptor(self, descriptor: dict[str, Any]) -> dict[str, Any]:
+        """Single JSONC-safe OpenCode writer: append verified models, prune dead/hash entries."""
+        oc_path = self.opencode_config_path
+        oc_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_data: dict[str, Any] = {}
+        backup_path: str | None = None
+        had_comments = False
+        if oc_path.is_file():
+            raw_text = oc_path.read_text(encoding="utf-8")
+            raw_data, had_comments = _parse_jsonc(raw_text)
+            backup_dir = ensure_private_dir(self.connectors_dir / "opencode" / "backups")
+            backup_file = backup_dir / f"opencode.jsonc.{int(time.time())}.bak"
+            backup_file.write_text(raw_text, encoding="utf-8")
+            os.chmod(backup_file, 0o600)
+            backup_path = str(backup_file)
+
+        providers = raw_data.setdefault("provider", {})
+        if not isinstance(providers, dict):
+            providers = {}
+            raw_data["provider"] = providers
+        providers.pop("casloom-local", None)
+
+        active_model = str(descriptor.get("active_model") or "")
+        engine_label = {
+            "llama_cpp": "llama-server",
+            "strata_poly": "Strata Poly (DFlash-2)",
+        }.get(str(descriptor.get("engine_kind") or "omlx"), "oMLX")
+        ctx_limit = int(descriptor.get("context_limit") or 65536)
+        out_limit = int(descriptor.get("output_limit") or 16384)
+        base_url = validate_loopback_url(str(descriptor.get("openai_base_url") or "http://127.0.0.1:8765/v1"))
+        active_input = (
+            ["text", "image"]
+            if (descriptor.get("is_vlm") and descriptor.get("vision_enabled"))
+            else ["text"]
+        )
+
+        # Keep existing valid non-hash entries whose local paths still exist, then append registry.
+        existing_models = (
+            providers["ojasrun-local"].get("models")
+            if isinstance(providers.get("ojasrun-local"), dict)
+            and isinstance(providers["ojasrun-local"].get("models"), dict)
+            else {}
+        )
+        models: dict[str, Any] = {}
+        reg_models = descriptor.get("registered_models") or []
+        reg_by_slug: dict[str, dict[str, Any]] = {}
+        for rec in reg_models:
+            if not isinstance(rec, dict):
+                continue
+            mid = str(rec.get("model_id") or "")
+            slug = str(rec.get("slug") or "")
+            mpath = str(rec.get("model_path") or "")
+            if not mid or not slug or _COMMIT_HASH_RE.fullmatch(mid) or _COMMIT_HASH_RE.fullmatch(slug):
+                continue
+            if mpath and not Path(mpath).expanduser().exists():
+                continue
+            reg_by_slug[slug] = rec
+
+        for key, entry in existing_models.items():
+            if key in ("active", "local-only", "auto") or not isinstance(entry, dict):
+                continue
+            eid = str(entry.get("id") or "")
+            if _COMMIT_HASH_RE.fullmatch(key) or _COMMIT_HASH_RE.fullmatch(eid):
+                continue
+            models[key] = entry
+
+        # Append / refresh every registered verified model
+        for slug, rec in reg_by_slug.items():
+            if slug in ("active", "local-only", "auto"):
+                continue
+            rec_eng = {
+                "llama_cpp": "llama-server",
+                "strata_poly": "Strata Poly (DFlash-2)",
+            }.get(str(rec.get("engine") or "omlx"), "oMLX")
+            rec_input = (
+                ["text", "image"]
+                if (rec.get("is_vlm") and rec.get("vision_enabled"))
+                else ["text"]
+            )
+            models[slug] = {
+                "id": str(rec["model_id"]),
+                "name": f"OjasRun {rec['model_id']} ({rec_eng})",
+                "tool_call": bool(rec.get("supports_tools", True)),
+                "modalities": {"input": rec_input, "output": ["text"]},
+                "limit": {
+                    "context": int(rec.get("context_length") or ctx_limit),
+                    "output": int(rec.get("output_limit") or out_limit),
+                },
+            }
+
+        # Ensure current active model also has a direct entry
+        if active_model and not _COMMIT_HASH_RE.fullmatch(active_model):
+            active_slug = re.sub(r"[^a-z0-9.]+", "-", active_model.lower()).strip("-")
+            if active_slug and active_slug not in ("active", "local-only", "auto") and active_slug not in models:
+                models[active_slug] = {
+                    "id": active_model,
+                    "name": f"OjasRun {active_model} ({engine_label})",
+                    "tool_call": True,
+                    "modalities": {"input": active_input, "output": ["text"]},
+                    "limit": {"context": ctx_limit, "output": out_limit},
+                }
+
+        models["active"] = {
+            "id": "ojasrun/active",
+            "name": f"OjasRun Active ({active_model} · {engine_label})",
+            "tool_call": True,
+            "modalities": {"input": active_input, "output": ["text"]},
+            "limit": {"context": ctx_limit, "output": out_limit},
+        }
+        models["local-only"] = {
+            "id": "ojasrun/local-only",
+            "name": f"OjasRun Local-Only ({active_model} · {engine_label})",
+            "tool_call": True,
+            "modalities": {"input": active_input, "output": ["text"]},
+            "limit": {"context": ctx_limit, "output": out_limit},
+        }
+        models["auto"] = {
+            "id": "ojasrun/auto",
+            "name": f"OjasRun Auto Cascade ({active_model})",
+            "tool_call": True,
+            "modalities": {"input": active_input, "output": ["text"]},
+            "limit": {"context": ctx_limit, "output": out_limit},
+        }
+
+        providers["ojasrun-local"] = {
+            "name": f"OjasRun Local Gateway ({active_model})",
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {
+                "baseURL": base_url,
+                "apiKey": "ojasrun-local",
+                "timeout": 900000,
+            },
+            "models": models,
+        }
+        write_atomic_json(oc_path, raw_data, chmod_parent=False, file_mode=0o644)
+        return {
+            "synced": True,
+            "path": str(oc_path),
+            "backup_path": backup_path,
+            "had_comments": had_comments,
+            "model_count": len(models),
+            "active_model": active_model,
+        }
+
+    def _inspect_openbot_drift(self, descriptor: dict[str, Any] | None) -> tuple[str, list[str]]:
+        if not self.openbot_db_path.is_file():
+            return "not_configured", []
+        active_model = str((descriptor or {}).get("active_model") or "")
+        if not active_model:
+            return "not_configured", []
+        drift: list[str] = []
+        try:
+            conn = sqlite3.connect(f"file:{self.openbot_db_path}?mode=ro", uri=True, timeout=1.0)
+            try:
+                conn.execute("PRAGMA busy_timeout=1000;")
+                rows = conn.execute(
+                    "SELECT agent_id, model, agent_json FROM projection_agents LIMIT 20"
+                ).fetchall()
+            finally:
+                conn.close()
+        except (sqlite3.Error, OSError):
+            return "action_required", ["Could not read OpenBot agent DB (read-only). Check OpenBot status."]
+        active_slug = re.sub(r"[^a-z0-9.]+", "-", active_model.lower()).strip("-")
+        expected_refs = {
+            "ojasrun-local/active",
+            "ojasrun-local/local-only",
+            f"ojasrun-local/{active_slug}",
+            active_model,
+        }
+        local_agents = 0
+        for _aid, model_col, agent_json in rows:
+            m = str(model_col or "")
+            name = "Agent"
+            try:
+                parsed = json.loads(agent_json) if agent_json else {}
+                if isinstance(parsed, dict) and parsed.get("name"):
+                    name = str(parsed["name"])
+            except ValueError:
+                pass
+            if "ojasrun" in m.lower() or "local" in m.lower():
+                local_agents += 1
+                if m not in expected_refs:
+                    drift.append(f"{name} uses '{m}' (active is '{active_model}'). Select in OpenBot UI.")
+        if drift:
+            return "drifted", drift
+        if local_agents > 0:
+            return "synced", []
+        return "not_configured", []
+
     def _local_worker_mcp_config(self) -> dict[str, Any]:
         mcp_root = self.workspace / "local-worker-mcp"
         uv = _find_executable("uv", (Path.home() / ".local/bin/uv",))
@@ -305,15 +634,20 @@ class ConnectorRegistry:
                 status = "verified"
             if sandbox_exec is None and status in {"detected", "verified"}:
                 note = "macOS sandbox-exec unavailable; write containment is required for runs."
+        desc = self._provider_descriptor()
+        sync_state, drift_details = self._inspect_opencode_drift(desc)
         return {
             "id": "opencode",
             "name": "OpenCode",
+            "role": "harness",
             "category": "coding_agent",
-            "protocol": "OpenCode Serve + Sandbox",
-            "description": "Isolated local coding runtime with sandbox-exec write containment and gateway token budgets.",
+            "protocol": "OpenCode JSONC + Sandbox",
+            "description": "Appends every verified OjasRun model into opencode.jsonc and verifies sandbox-exec isolation.",
             "status": status,
+            "sync_state": sync_state,
+            "drift_details": drift_details,
             "detected": binary is not None,
-            "connected": False,
+            "connected": sync_state == "synced",
             "executable_path": str(binary) if binary else None,
             "app_path": None,
             "version": version,
@@ -323,12 +657,13 @@ class ConnectorRegistry:
             "last_checked": saved.get("last_checked"),
             "last_error": saved.get("last_error"),
             "remediation": self._remediation_for("opencode", status, note),
-            "capabilities": ["sandboxed_runs", "tool_calling", "mcp_config"],
+            "capabilities": ["sandboxed_runs", "tool_calling", "mcp_config", "config_sync"],
             "config_snippet": json.dumps(self._local_worker_mcp_config(), indent=2),
             "metadata": {
                 "sandbox_exec": sandbox_exec is not None,
                 "isolated_xdg": True,
                 "health_latency_ms": saved.get("health_latency_ms"),
+                "opencode_config_path": str(self.opencode_config_path),
             },
         }
 
@@ -364,13 +699,33 @@ class ConnectorRegistry:
                 note = run_err
             elif err:
                 note = _first_line(redact_secrets(err))
+        desc = self._provider_descriptor()
+        pi_sync_state = "not_configured"
+        pi_drift: list[str] = []
+        if (isolated_dir / "models.json").is_file() and desc and desc.get("active_model"):
+            try:
+                pi_models_cfg = json.loads((isolated_dir / "models.json").read_text(encoding="utf-8"))
+                prov = (pi_models_cfg.get("providers") or {}).get("mac_harness_local") or {}
+                plist = prov.get("models") or []
+                ids = {str(m.get("id")) for m in plist if isinstance(m, dict)}
+                if "ojasrun/active" in ids and str(desc["active_model"]) in ids:
+                    pi_sync_state = "synced"
+                else:
+                    pi_sync_state = "drifted"
+                    pi_drift.append(f"Pi config missing 'ojasrun/active' or '{desc['active_model']}'.")
+            except (OSError, ValueError):
+                pi_sync_state = "drifted"
+                pi_drift.append("Could not parse Pi models.json.")
         return {
             "id": "pi",
             "name": "Pi Coding Agent",
+            "role": "harness",
             "category": "coding_agent",
             "protocol": "Pi JSONL RPC (stdio)",
             "description": "Long-lived JSONL RPC coding agent wrapped in an isolated PI_CODING_AGENT_DIR and sandbox-exec.",
             "status": status,
+            "sync_state": pi_sync_state,
+            "drift_details": pi_drift,
             "detected": binary is not None,
             "connected": bool(saved.get("connected")) and status == "connected",
             "executable_path": str(binary) if binary else None,
@@ -382,7 +737,7 @@ class ConnectorRegistry:
             "last_checked": saved.get("last_checked"),
             "last_error": saved.get("last_error"),
             "remediation": self._remediation_for("pi", status, note),
-            "capabilities": ["rpc_runs", "tool_calling", "offline_local_models"],
+            "capabilities": ["rpc_runs", "tool_calling", "offline_local_models", "config_sync"],
             "config_snippet": json.dumps(
                 {
                     "PI_CODING_AGENT_DIR": str(isolated_dir),
@@ -476,13 +831,17 @@ class ConnectorRegistry:
             },
             indent=2,
         )
+        ob_sync_state, ob_drift = self._inspect_openbot_drift(self._provider_descriptor())
         return {
             "id": "openbot",
             "name": "OpenBot",
+            "role": "harness",
             "category": "desktop_agent",
-            "protocol": "Loopback REST + MCP stdio",
-            "description": "Connect to running OpenBot agents over loopback Bearer auth or grant scoped MCP access.",
+            "protocol": "Loopback REST + Read-Only Drift",
+            "description": "Read-only drift check against OpenBot agents (never writes OpenBot SQLite); models synced to OpenCode appear automatically in OpenBot.",
             "status": status,
+            "sync_state": ob_sync_state,
+            "drift_details": ob_drift,
             "detected": app_exists,
             "connected": status == "connected",
             "executable_path": str(cli_script) if cli_script.is_file() else None,
@@ -531,10 +890,13 @@ class ConnectorRegistry:
         return {
             "id": "claude",
             "name": "Claude Code",
+            "role": "harness",
             "category": "coding_agent",
             "protocol": "MCP stdio (.mcp.json)",
-            "description": "Attach local-worker-mcp to Claude Code via a reversible project-scoped .mcp.json entry.",
+            "description": "Attach local-worker-mcp to Claude Code via a reversible project-scoped .mcp.json entry (never alters global settings.json).",
             "status": status,
+            "sync_state": "synced" if (mcp_installed and status == "connected") else "not_configured",
+            "drift_details": [],
             "detected": binary is not None,
             "connected": mcp_installed and status == "connected",
             "executable_path": str(binary) if binary else None,
@@ -577,10 +939,13 @@ class ConnectorRegistry:
         return {
             "id": "hermes",
             "name": "Hermes Agent",
+            "role": "harness",
             "category": "desktop_agent",
             "protocol": "ACP + MCP stdio",
             "description": "Detect Hermes Agent desktop/CLI and share the isolated local-worker-mcp configuration.",
             "status": status,
+            "sync_state": "not_configured",
+            "drift_details": [],
             "detected": bool(app_exists or binary is not None),
             "connected": bool(saved.get("connected")) and status == "connected",
             "executable_path": str(binary) if binary else None,
@@ -666,6 +1031,7 @@ class ConnectorRegistry:
         return {
             "id": "local-models",
             "name": "Local Models",
+            "role": "runtime_provider",
             "category": "model_server",
             "protocol": "OpenAI-compatible Loopback (/v1)",
             "description": "Shipped TensorFold/Splash model profiles plus live detection of local MLX, vLLM, Ollama, and LM Studio servers.",
@@ -768,7 +1134,7 @@ class ConnectorRegistry:
             raise ValueError(f"Unknown connector: {connector_id}")
 
         if connector_id == "opencode":
-            return self._connect_opencode()
+            return self._connect_opencode(options)
         if connector_id == "pi":
             return self._connect_pi(options)
         if connector_id == "openbot":
@@ -779,10 +1145,22 @@ class ConnectorRegistry:
             return self._connect_hermes(options)
         return self._connect_local_models(options)
 
-    def _connect_opencode(self) -> dict[str, Any]:
+    def _connect_opencode(self, options: dict[str, Any] | None = None) -> dict[str, Any]:
+        options = options or {}
         binary = _find_executable("opencode", (Path("/opt/homebrew/bin/opencode"),))
         if binary is None:
             raise RuntimeError("OpenCode binary not found. Install via Homebrew: brew install opencode")
+        desc = options.get("descriptor") if isinstance(options.get("descriptor"), dict) else self._provider_descriptor()
+        sync_note = ""
+        if desc and desc.get("active_model"):
+            if options.get("base_url"):
+                desc = {**desc, "openai_base_url": validate_loopback_url(str(options["base_url"]))}
+            if options.get("model"):
+                desc = {**desc, "active_model": str(options["model"])}
+            sync_res = self._sync_opencode_from_descriptor(desc)
+            sync_note = f" Synced {sync_res['model_count']} model(s) into {sync_res['path']}."
+            if sync_res.get("had_comments"):
+                sync_note += " (Backup saved; JSONC comments stripped on rewrite.)"
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="mah-opencode-health-") as tmp:
             root = Path(tmp)
@@ -823,7 +1201,7 @@ class ConnectorRegistry:
                     {"connected": False, "verified": True, "last_checked": _now(), "last_error": None, "health_latency_ms": latency_ms},
                 )
                 self.audit.log("connector.connect", outcome="ok", target="opencode", details={"health_latency_ms": latency_ms})
-                return {"ok": True, "message": f"OpenCode server verified in {latency_ms} ms (ephemeral isolated XDG check).", "connector": self.get_connector("opencode")}
+                return {"ok": True, "message": f"OpenCode server verified in {latency_ms} ms.{sync_note}", "connector": self.get_connector("opencode")}
             except PermissionError as exc:
                 msg = f"permission_required: {exc}"
                 self._update_connector_state("opencode", {"connected": False, "last_checked": _now(), "last_error": msg})
@@ -847,9 +1225,17 @@ class ConnectorRegistry:
             raise RuntimeError("Pi executable not found at ~/.local/bin/pi.")
 
         default_url, default_model = self._active_endpoint_defaults()
-        raw_url = str(options.get("base_url") or default_url)
+        desc = options.get("descriptor") if isinstance(options.get("descriptor"), dict) else self._provider_descriptor()
+        raw_url = str(options.get("base_url") or (desc or {}).get("openai_base_url") or default_url)
         safe_url = validate_loopback_url(raw_url)
-        model_id = str(options.get("model") or default_model or "local-model").strip() or "local-model"
+        model_id = str(options.get("model") or (desc or {}).get("active_model") or default_model or "local-model").strip() or "local-model"
+        ctx_win = int((desc or {}).get("context_limit") or 65536)
+        max_out = int((desc or {}).get("output_limit") or 16384)
+        active_input = (
+            ["text", "image"]
+            if ((desc or {}).get("is_vlm") and (desc or {}).get("vision_enabled"))
+            else ["text"]
+        )
 
         # Check loopback endpoint reachability & whether model_id is actually served
         ep_code, ep_data, ep_err = _loopback_get_json(f"{safe_url.rstrip('/')}/models", timeout=1.0)
@@ -864,22 +1250,50 @@ class ConnectorRegistry:
         for sub in ("home", "tmp", "xdg/config", "xdg/cache"):
             ensure_private_dir(isolated_dir / sub)
 
+        pi_models: list[dict[str, Any]] = [
+            {
+                "id": "ojasrun/active",
+                "name": f"OjasRun Active ({model_id})",
+                "reasoning": False,
+                "input": active_input,
+                "contextWindow": ctx_win,
+                "maxTokens": max_out,
+            },
+            {
+                "id": model_id,
+                "name": model_id,
+                "reasoning": False,
+                "input": active_input,
+                "contextWindow": ctx_win,
+                "maxTokens": max_out,
+            },
+        ]
+        seen_pi_ids = {"ojasrun/active", model_id}
+        for rec in (desc or {}).get("registered_models") or []:
+            if not isinstance(rec, dict):
+                continue
+            rmid = str(rec.get("model_id") or "")
+            if not rmid or rmid in seen_pi_ids or _COMMIT_HASH_RE.fullmatch(rmid):
+                continue
+            seen_pi_ids.add(rmid)
+            pi_models.append(
+                {
+                    "id": rmid,
+                    "name": rmid,
+                    "reasoning": False,
+                    "input": ["text", "image"] if (rec.get("is_vlm") and rec.get("vision_enabled")) else ["text"],
+                    "contextWindow": int(rec.get("context_length") or ctx_win),
+                    "maxTokens": int(rec.get("output_limit") or max_out),
+                }
+            )
+
         models_cfg = {
             "providers": {
                 "mac_harness_local": {
                     "baseUrl": safe_url.rstrip("/"),
                     "api": "openai-completions",
                     "apiKey": "local-only",
-                    "models": [
-                        {
-                            "id": model_id,
-                            "name": model_id,
-                            "reasoning": False,
-                            "input": ["text"],
-                            "contextWindow": 16384,
-                            "maxTokens": 4096,
-                        }
-                    ],
+                    "models": pi_models,
                 }
             }
         }
@@ -1276,3 +1690,98 @@ class ConnectorRegistry:
         connected = sum(1 for r in results if r["ok"])
         self.audit.log("connector.connect_all", outcome="ok", details={"connected": connected, "total": len(results)})
         return {"ok": connected > 0, "connected_count": connected, "results": results, "connectors": self.list_connectors(force_refresh=True)}
+
+    def sync_all_connected(self, descriptor: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Independently sync all supported downstream harnesses without reloading the model."""
+        desc = descriptor if isinstance(descriptor, dict) else self._provider_descriptor()
+        results: list[dict[str, Any]] = []
+        if not desc or not desc.get("active_model"):
+            return {
+                "ok": False,
+                "synced_count": 0,
+                "results": [],
+                "error": "No active OjasRun provider descriptor available.",
+                "connectors": self.list_connectors(force_refresh=True),
+            }
+        for item in self.list_connectors(force_refresh=True):
+            cid = item["id"]
+            if item.get("role") != "harness":
+                continue
+            if not item.get("detected"):
+                results.append({"id": cid, "ok": False, "skipped": True, "sync_state": "not_configured", "message": "Not installed."})
+                continue
+            if cid == "opencode":
+                try:
+                    sr = self._sync_opencode_from_descriptor(desc)
+                    results.append({
+                        "id": cid,
+                        "ok": True,
+                        "skipped": False,
+                        "sync_state": "synced",
+                        "message": f"Appended/synced {sr['model_count']} model(s) into opencode.jsonc.",
+                    })
+                except Exception as exc:
+                    results.append({
+                        "id": cid,
+                        "ok": False,
+                        "skipped": False,
+                        "sync_state": "action_required",
+                        "message": redact_secrets(str(exc)),
+                    })
+            elif cid == "pi":
+                try:
+                    res = self._connect_pi({"descriptor": desc})
+                    results.append({
+                        "id": cid,
+                        "ok": bool(res.get("ok")),
+                        "skipped": False,
+                        "sync_state": "synced" if res.get("ok") else "action_required",
+                        "message": res.get("message", ""),
+                    })
+                except Exception as exc:
+                    results.append({
+                        "id": cid,
+                        "ok": False,
+                        "skipped": False,
+                        "sync_state": "action_required",
+                        "message": redact_secrets(str(exc)),
+                    })
+            elif cid == "openbot":
+                ob_state, ob_drift = self._inspect_openbot_drift(desc)
+                msg = (
+                    "OpenBot agent matches active model."
+                    if ob_state == "synced"
+                    else (ob_drift[0] if ob_drift else "Select model in OpenBot UI (synced via OpenCode provider).")
+                )
+                results.append({
+                    "id": cid,
+                    "ok": ob_state == "synced",
+                    "skipped": ob_state != "synced",
+                    "sync_state": ob_state,
+                    "message": msg,
+                })
+            elif cid == "claude":
+                results.append({
+                    "id": cid,
+                    "ok": item.get("sync_state") == "synced",
+                    "skipped": True,
+                    "sync_state": item.get("sync_state", "not_configured"),
+                    "message": "Project-scoped .mcp.json managed per project; ANTHROPIC_BASE_URL snippet available.",
+                })
+            else:
+                results.append({
+                    "id": cid,
+                    "ok": False,
+                    "skipped": True,
+                    "sync_state": item.get("sync_state", "not_configured"),
+                    "message": "Manual config snippet available.",
+                })
+        self._invalidate_cache()
+        synced_count = sum(1 for r in results if r["ok"])
+        self.audit.log("connector.sync_all", outcome="ok", details={"synced": synced_count, "total": len(results)})
+        return {
+            "ok": synced_count > 0,
+            "synced_count": synced_count,
+            "results": results,
+            "connectors": self.list_connectors(force_refresh=True),
+        }

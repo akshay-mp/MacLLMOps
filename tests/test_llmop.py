@@ -690,6 +690,8 @@ class LLMOpTests(unittest.TestCase):
             after_restart["runtime"].update({"restart_required": False, "state": "running_managed"})
 
             with unittest.mock.patch(
+                "harness.llmop.OJASRUN_CONTROL_TOKEN_PATH", state_dir / "missing-token"
+            ), unittest.mock.patch(
                 "harness.llmop.collect_hardware_and_runtime", side_effect=[initial, after_config, after_restart]
             ) as mock_collect, unittest.mock.patch(
                 "harness.llmop._loopback_post_json",
@@ -842,6 +844,119 @@ class LLMOpTests(unittest.TestCase):
                     mock_post.call_args.kwargs["headers"]["Authorization"],
                     "Bearer test-control-secret-value",
                 )
+
+    def test_onboard_and_sync_decouples_engine_from_harness_failure(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            model_dir = Path(tmp) / "my-model"
+            model_dir.mkdir(parents=True)
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            fake_connectors = unittest.mock.MagicMock()
+            fake_connectors.sync_all_connected.side_effect = RuntimeError("opencode config locked")
+            activate_resp = {
+                "activation_id": "act-123",
+                "engine_activated": True,
+                "provider_descriptor": {
+                    "active_model": "my-model",
+                    "openai_base_url": "http://127.0.0.1:19876/v1",
+                },
+            }
+            with unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, activate_resp, None),
+            ):
+                res = mgr.onboard_and_sync("my-model", path=str(model_dir), connectors=fake_connectors)
+
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["engine_activated"])
+            self.assertFalse(res["harness_sync"]["ok"])
+            self.assertIn("locked", res["harness_sync"]["error"])
+            self.assertEqual(mgr._load_state()["active_model_id"], "my-model")
+
+    def test_run_optimization_preserves_planner_concurrency_unless_overridden(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            with unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime",
+                return_value={
+                    "ojasrun_online": True,
+                    "backends": [],
+                    "hardware": {},
+                    "runtime": {"max_concurrent_requests": 4, "paged_ssd_cache_enabled": True},
+                },
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, {}, None),
+            ) as mock_post:
+                mgr.run_optimization(model_id="my-model", techniques=["auto_kvzip"], run_probe=False)
+                sent = mock_post.call_args.args[1]
+                self.assertNotIn("max_concurrent_requests", sent)
+
+                mgr.run_optimization(model_id="my-model", techniques=["rw_concurrency", "auto_kvzip"], run_probe=False)
+                sent_with_rw = mock_post.call_args.args[1]
+                self.assertEqual(sent_with_rw["max_concurrent_requests"], 4)
+
+    def test_collect_usage_dashboard_prefers_engine_v1_api(self):
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            engine_payload = {
+                "total_requests": 12,
+                "excluded_test_traces": 3,
+                "prompt_tokens": 10000,
+                "completion_tokens": 2000,
+                "prefix_hits": 5,
+                "median_latency_ms": 420.5,
+                "by_model": [
+                    {
+                        "model": "ojasrun-test-model",
+                        "requests": 12,
+                        "prompt_tokens": 10000,
+                        "completion_tokens": 2000,
+                        "prefix_hit_rate": 0.42,
+                        "avg_latency_ms": 450.0,
+                    }
+                ],
+                "daily": [
+                    {
+                        "day": "2027-01-01",
+                        "requests": 12,
+                        "prompt_tokens": 10000,
+                        "completion_tokens": 2000,
+                    }
+                ],
+            }
+            with unittest.mock.patch(
+                "harness.llmop._loopback_get_json",
+                return_value=(200, engine_payload, None),
+            ):
+                usage = mgr.collect_usage_dashboard(include_test_traces=False)
+            self.assertEqual(usage["total_requests"], 12)
+            self.assertEqual(usage["excluded_test_traces"], 3)
+            self.assertEqual(usage["total_tokens"], 12000)
+            self.assertEqual(usage["by_model"][0]["model"], "ojasrun-test-model")
+            daily_by_date = {d["date"]: d for d in usage["daily"]}
+            self.assertIn("2027-01-01", daily_by_date)
+            self.assertEqual(daily_by_date["2027-01-01"]["total_tokens"], 12000)
 
 
 if __name__ == "__main__":

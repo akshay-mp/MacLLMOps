@@ -87,6 +87,11 @@ final class AppState {
     var selectedModelEntryId: String?
     var servingModelIds: Set<String> = []
     var modelServeErrors: [String: String] = [:]
+    var lastOnboardResult: OnboardSyncResponse?
+    var lastPreflightByModelId: [String: PreflightReport] = [:]
+    var autoOptimizeAfterDownload = true
+    var pendingVerifyModelId: String?
+    var isSyncingHarnesses = false
     var hfResults: [HFModelSearchResult] = []
     var hfSearchQuery = ""
     var hfCategory = "mlx"
@@ -358,10 +363,21 @@ final class AppState {
             for job in newlyFinished {
                 if job.status == "completed" {
                     await refreshLocalModels()
-                    showToast("Downloaded \(job.repoId).", isError: false)
                     modelsSubtab = .local
                     if let match = localModels.first(where: { $0.id == job.repoId || ($0.path != nil && job.destDir.contains($0.name)) }) {
                         selectedModelEntryId = match.id
+                        let engineBusy = (dashboard?.hardwareRuntime.runtime?.activeRequests ?? 0) > 0
+                        if autoOptimizeAfterDownload && !engineBusy {
+                            showToast("Downloaded \(job.repoId). Optimizing & adding to harnesses...", isError: false)
+                            Task { _ = await onboardAndSyncModel(match) }
+                        } else if autoOptimizeAfterDownload && engineBusy {
+                            pendingVerifyModelId = match.id
+                            showToast("Downloaded \(job.repoId) — engine busy, queued for verification when idle.", isError: false)
+                        } else {
+                            showToast("Downloaded \(job.repoId).", isError: false)
+                        }
+                    } else {
+                        showToast("Downloaded \(job.repoId).", isError: false)
                     }
                 } else if job.status == "failed" {
                     let snippet = job.logTail.split(separator: "\n").last.map(String.init) ?? "Check download log."
@@ -555,12 +571,101 @@ final class AppState {
         }
     }
 
+    @discardableResult
+    func onboardAndSyncModel(_ entry: LocalModelEntry, force: Bool = false) async -> Bool {
+        guard let client = apiClient, !servingModelIds.contains(entry.id) else { return false }
+        servingModelIds.insert(entry.id)
+        modelServeErrors.removeValue(forKey: entry.id)
+        defer { servingModelIds.remove(entry.id) }
+
+        if autoRaiseWiredLimitOnLoad && needsWiredLimitBoost && !hasPromptedWiredLimitThisSession {
+            _ = await applyMetalWiredLimit(interactive: false)
+        }
+        if let pf = try? await client.preflightModel(modelId: entry.id, path: entry.path),
+           let report = pf.preflight {
+            lastPreflightByModelId[entry.id] = report
+        }
+        do {
+            let resp = try await client.onboardAndSyncModel(
+                modelId: entry.id,
+                path: entry.path,
+                goal: "solo_fast",
+                verify: true,
+                force: force
+            )
+            lastOnboardResult = resp
+            if let pf = resp.preflight {
+                lastPreflightByModelId[entry.id] = pf
+            }
+            if let updatedConnectors = resp.harnessSync?.connectors {
+                connectors = updatedConnectors
+            }
+            await refreshLocalModels()
+            await refreshDashboard()
+            if pendingVerifyModelId == entry.id && resp.ok {
+                pendingVerifyModelId = nil
+            }
+            if resp.ok {
+                let syncIssues = (resp.harnessSync?.results ?? []).filter { !$0.ok && !$0.skipped }.count
+                if syncIssues > 0 {
+                    showToast("\(entry.name) is running & verified. \(syncIssues) harness(es) need attention.", isError: false)
+                } else {
+                    showToast("\(entry.name) optimized, verified & synced to harnesses.", isError: false)
+                }
+                return true
+            }
+            let errText = resp.error ?? "Activation failed for \(entry.name)."
+            modelServeErrors[entry.id] = errText
+            showToast("Could not activate \(entry.name).", detail: errText, isError: true)
+            return false
+        } catch {
+            let errText = error.localizedDescription
+            modelServeErrors[entry.id] = errText
+            showToast("Could not activate \(entry.name).", detail: errText, isError: true)
+            return false
+        }
+    }
+
+    func syncAllHarnesses() async {
+        guard let client = apiClient, !isSyncingHarnesses else { return }
+        isSyncingHarnesses = true
+        defer { isSyncingHarnesses = false }
+        do {
+            let rep = try await client.syncAllHarnesses()
+            if let updated = rep.connectors {
+                connectors = updated
+            }
+            let okCount = rep.syncedCount ?? 0
+            let failedCount = (rep.results ?? []).filter { !$0.ok && !$0.skipped }.count
+            showToast(
+                failedCount > 0 ? "Synced \(okCount) harness(es); \(failedCount) need attention." : "Synced \(okCount) harness(es).",
+                detail: rep.error,
+                isError: failedCount > 0 && okCount == 0
+            )
+        } catch {
+            showToast("Harness sync failed.", detail: error.localizedDescription, isError: true)
+        }
+    }
+
     func addLocalModelFolder() async {
         guard let client = apiClient, let folder = chooseFolder(prompt: "Select Model Folder", rememberAsProject: false) else { return }
+        let beforeIds = Set(localModels.map(\.id))
         do {
             try await client.addModelDirectory(path: folder)
             await refreshLocalModels()
-            showToast("Added model folder.", isError: false)
+            let added = localModels.filter { !beforeIds.contains($0.id) }
+            let engineBusy = (dashboard?.hardwareRuntime.runtime?.activeRequests ?? 0) > 0
+            if added.count == 1, let only = added.first {
+                selectedModelEntryId = only.id
+                if autoOptimizeAfterDownload && !engineBusy {
+                    showToast("Added \(only.name). Optimizing & adding to harnesses...", isError: false)
+                    _ = await onboardAndSyncModel(only)
+                } else {
+                    showToast("Added \(only.name) — ready to optimize.", isError: false)
+                }
+            } else {
+                showToast("Added model folder (\(added.count) new model(s)).", isError: false)
+            }
         } catch {
             showToast(error.localizedDescription, isError: true)
         }

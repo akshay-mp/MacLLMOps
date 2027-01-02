@@ -18,9 +18,9 @@ struct OptimizeView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Optimize")
+                                Text("Advanced Engine Profile Settings")
                                     .font(.title2.weight(.semibold))
-                                Text("Apply proven Apple Silicon optimizations and verify with a live loopback probe.")
+                                Text("Per-model profiles are applied automatically during activation. Use overrides here to tune the active OjasRun runtime profile.")
                                     .font(.callout)
                                     .foregroundStyle(HarnessPalette.inkSecondary)
                             }
@@ -165,11 +165,14 @@ struct OptimizeView: View {
                                             .padding(.top, 2)
                                         VStack(alignment: .leading, spacing: 3) {
                                             HStack(spacing: 8) {
-                                                Text(tech.name)
+                                                Text(plainEnglishLabel(for: tech))
                                                     .font(.callout.weight(.semibold))
                                                     .foregroundStyle(HarnessPalette.inkPrimary)
                                                 statusPill(for: tech.status)
                                             }
+                                            Text("\(tech.name) · \(tech.id)")
+                                                .font(.caption2.monospaced())
+                                                .foregroundStyle(HarnessPalette.inkSecondary)
                                             Text(tech.description)
                                                 .font(.caption)
                                                 .foregroundStyle(HarnessPalette.inkSecondary)
@@ -269,6 +272,18 @@ struct OptimizeView: View {
             }
             .padding(narrow ? 12 : 22)
         }
+        }
+    }
+
+    private func plainEnglishLabel(for tech: OptimizationTechnique) -> String {
+        switch tech.id {
+        case "metal_wired_limit": return "macOS GPU Memory Limit"
+        case "speculative_decoding", "dflash2": return "Fast Draft Decoding"
+        case "rw_concurrency": return "Parallel Request Handling"
+        case "auto_kvzip": return "Long-Session Context Compression"
+        case "priority_lanes": return "Interactive Request Priority"
+        case "helper_offload": return "Background Task Offload"
+        default: return tech.name
         }
     }
 
