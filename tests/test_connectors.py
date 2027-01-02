@@ -917,6 +917,20 @@ class ConnectorsTests(unittest.TestCase):
             self.assertEqual(state, "drifted")
             self.assertTrue(any("everyday context limit" in item for item in drift))
 
+            wrong_output_limit = json.loads(json.dumps(snapshot))
+            wrong_output_limit["provider"]["ojasrun-local"]["models"]["everyday"]["limit"]["output"] = 1
+            oc_path.write_text(json.dumps(wrong_output_limit), encoding="utf-8")
+            state, drift = reg._inspect_opencode_drift(descriptor)
+            self.assertEqual(state, "drifted")
+            self.assertTrue(any("everyday output limit is 1 (expected 12288)" in item for item in drift))
+
+            wrong_active_output = json.loads(json.dumps(snapshot))
+            wrong_active_output["provider"]["ojasrun-local"]["models"]["active"]["limit"]["output"] = 1
+            oc_path.write_text(json.dumps(wrong_active_output), encoding="utf-8")
+            state, drift = reg._inspect_opencode_drift(descriptor)
+            self.assertEqual(state, "drifted")
+            self.assertTrue(any("active output limit is 1 (expected 12288)" in item for item in drift))
+
             oc_path.write_text(json.dumps(snapshot), encoding="utf-8")
             self.assertEqual(reg._inspect_opencode_drift(descriptor), ("synced", []))
 

@@ -423,6 +423,10 @@ class ConnectorRegistry:
             got_ctx = (models["active"].get("limit") or {}).get("context")
             if got_ctx != exp_ctx:
                 drift.append(f"active context limit is {got_ctx} (expected {exp_ctx}).")
+            exp_out = int(descriptor.get("output_limit") or 16384)
+            got_out = (models["active"].get("limit") or {}).get("output")
+            if got_out != exp_out:
+                drift.append(f"active output limit is {got_out} (expected {exp_out}).")
             exp_input = _expected_input(descriptor)
             got_input = (models["active"].get("modalities") or {}).get("input")
             if got_input != exp_input:
@@ -438,6 +442,10 @@ class ConnectorRegistry:
             got_ctx = (everyday.get("limit") or {}).get("context")
             if got_ctx != exp_ctx:
                 drift.append(f"everyday context limit is {got_ctx} (expected {exp_ctx}).")
+            exp_out = int(descriptor.get("output_limit") or 16384)
+            got_out = (everyday.get("limit") or {}).get("output")
+            if got_out != exp_out:
+                drift.append(f"everyday output limit is {got_out} (expected {exp_out}).")
             exp_input = _expected_input(descriptor)
             got_input = (everyday.get("modalities") or {}).get("input")
             if got_input != exp_input:
