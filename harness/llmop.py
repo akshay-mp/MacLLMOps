@@ -45,6 +45,7 @@ from .security import (
 )
 
 OJASRUN_BASE = "http://127.0.0.1:8765"
+OJASRUN_CONTROL_TOKEN_PATH = Path.home() / ".ojasrun" / "control-token"
 RATE_CARD_DATE = "2026-12"
 USAGE_LOOKBACK_DAYS = 90
 USAGE_MAX_ROWS = 20_000
@@ -186,6 +187,34 @@ def _sysctl_value(key: str) -> str | None:
     return None
 
 
+def _ojasrun_control_headers(
+    ojasrun_base: str,
+    token_path: Path | None = None,
+) -> dict[str, str]:
+    """Build headers for mutating OjasRun control requests (Origin + 0600 Bearer token)."""
+    headers = {"Origin": ojasrun_base}
+    path = token_path if token_path is not None else OJASRUN_CONTROL_TOKEN_PATH
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+    except OSError:
+        # Older OjasRun installs without a control-token file degrade gracefully.
+        pass
+    return headers
+
+
+def _extract_bearer_secret(headers: dict[str, str] | None) -> tuple[str, ...]:
+    if not headers:
+        return ()
+    for k, v in headers.items():
+        if k.lower() == "authorization" and isinstance(v, str):
+            parts = v.strip().split(" ", 1)
+            if len(parts) == 2 and parts[0].lower() == "bearer" and parts[1].strip():
+                return (parts[1].strip(),)
+    return ()
+
+
 def _loopback_post_json(
     url: str,
     body: dict[str, Any],
@@ -196,6 +225,7 @@ def _loopback_post_json(
     safe = validate_loopback_url(url)
     data = json.dumps(body).encode("utf-8")
     merged = {"Content-Type": "application/json", **(headers or {})}
+    extra_secrets = _extract_bearer_secret(headers)
     req = Request(safe, data=data, headers=merged, method="POST")
     try:
         with urlopen(req, timeout=timeout) as resp:
@@ -206,9 +236,9 @@ def _loopback_post_json(
                 return resp.status, raw, None
     except HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
-        return exc.code, None, redact_secrets(raw[:200] or f"HTTP {exc.code}")
+        return exc.code, None, redact_secrets(raw[:200] or f"HTTP {exc.code}", extra_secrets)
     except (URLError, OSError, TimeoutError, ValueError) as exc:
-        return None, None, redact_secrets(str(exc)[:180])
+        return None, None, redact_secrets(str(exc)[:180], extra_secrets)
 
 
 def collect_hardware_and_runtime(ojasrun_base: str = OJASRUN_BASE) -> dict[str, Any]:
@@ -1007,6 +1037,7 @@ class LLMOpManager:
             }
 
         resolved_path = self._resolve_onboard_path(raw_path)
+        ctrl_headers = _ojasrun_control_headers(self.ojasrun_base)
         code, data, err = _loopback_post_json(
             f"{self.ojasrun_base}/api/plan/execute",
             {
@@ -1014,7 +1045,7 @@ class LLMOpManager:
                 "goal": "multi_agent",
                 "verify": bool(verify),
             },
-            headers={"Origin": self.ojasrun_base},
+            headers=ctrl_headers,
             timeout=120.0,
         )
         if code == 404:
@@ -1026,7 +1057,7 @@ class LLMOpManager:
                     "verify": bool(verify),
                     "sync_opencode": False,
                 },
-                headers={"Origin": self.ojasrun_base},
+                headers=ctrl_headers,
                 timeout=120.0,
             )
         ok = code == 200
@@ -1545,10 +1576,11 @@ class LLMOpManager:
             }
             if engine_kind == "strata_poly" or (isinstance(active_plan, dict) and "dflash_enabled" in active_plan):
                 payload["dflash_enabled"] = "speculative_decoding" in chosen_techniques
+            ctrl_headers = _ojasrun_control_headers(self.ojasrun_base)
             code, _, err = _loopback_post_json(
                 f"{self.ojasrun_base}/api/runtime/config",
                 payload,
-                headers={"Origin": self.ojasrun_base},
+                headers=ctrl_headers,
                 timeout=3.0,
             )
             if code == 200:
@@ -1566,7 +1598,7 @@ class LLMOpManager:
                     restart_code, _, restart_err = _loopback_post_json(
                         f"{self.ojasrun_base}/api/runtime/restart",
                         {},
-                        headers={"Origin": self.ojasrun_base},
+                        headers=ctrl_headers,
                         timeout=120.0,
                     )
                     hw_runtime = collect_hardware_and_runtime(self.ojasrun_base)

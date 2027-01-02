@@ -775,6 +775,74 @@ class LLMOpTests(unittest.TestCase):
             self.assertTrue(res["receipt"]["runtime_applied"])
             self.assertIsNone(res["receipt"]["runtime_apply_error"])
 
+    def test_ojasrun_control_headers_and_forwarding(self):
+        from harness.llmop import _extract_bearer_secret, _ojasrun_control_headers
+
+        workspace = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            tok_path = Path(tmp) / "control-token"
+            missing_path = Path(tmp) / "missing-token"
+
+            # Missing token file falls back cleanly to Origin only
+            h_missing = _ojasrun_control_headers("http://127.0.0.1:19876", missing_path)
+            self.assertEqual(h_missing, {"Origin": "http://127.0.0.1:19876"})
+
+            # Existing token file attaches Origin + Bearer token
+            tok_path.write_text("test-control-secret-value\n", encoding="utf-8")
+            h_present = _ojasrun_control_headers("http://127.0.0.1:19876", tok_path)
+            self.assertEqual(h_present["Origin"], "http://127.0.0.1:19876")
+            self.assertEqual(h_present["Authorization"], "Bearer test-control-secret-value")
+            self.assertEqual(_extract_bearer_secret(h_present), ("test-control-secret-value",))
+
+            # serve_model and run_optimization forward Authorization header
+            model_dir = Path(tmp) / "my-model"
+            model_dir.mkdir(parents=True)
+            mgr = LLMOpManager(
+                workspace=workspace,
+                state_dir=state_dir,
+                audit=AuditLogger(state_dir),
+                ojasrun_base="http://127.0.0.1:19876",
+            )
+            discovered = [{
+                "id": "my-model",
+                "name": "my-model",
+                "source": "local_disk",
+                "path": str(model_dir),
+                "live": False,
+                "base_url": None,
+            }]
+            with unittest.mock.patch(
+                "harness.llmop.OJASRUN_CONTROL_TOKEN_PATH", tok_path
+            ), unittest.mock.patch.object(
+                mgr, "discover_local_models", return_value=discovered
+            ), unittest.mock.patch(
+                "harness.llmop.collect_hardware_and_runtime",
+                return_value={
+                    "ojasrun_online": True,
+                    "backends": [],
+                    "hardware": {},
+                    "runtime": {"max_concurrent_requests": 2, "paged_ssd_cache_enabled": True},
+                },
+            ), unittest.mock.patch(
+                "harness.llmop._loopback_post_json",
+                return_value=(200, {"runtime": {"model": "my-model"}}, None),
+            ) as mock_post:
+                mgr.serve_model("my-model")
+                self.assertEqual(
+                    mock_post.call_args.kwargs["headers"]["Authorization"],
+                    "Bearer test-control-secret-value",
+                )
+                mgr.run_optimization(
+                    model_id="my-model",
+                    techniques=["rw_concurrency", "auto_kvzip"],
+                    run_probe=False,
+                )
+                self.assertEqual(
+                    mock_post.call_args.kwargs["headers"]["Authorization"],
+                    "Bearer test-control-secret-value",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
